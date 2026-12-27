@@ -60,7 +60,6 @@ RENDER_EXTERNAL_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
 SITE_URL = os.getenv("SITE_URL", RENDER_EXTERNAL_URL).rstrip("/")
 SOURCE_REPOSITORY_URL = os.getenv("SOURCE_REPOSITORY_URL", "https://github.com/xunezly/renderoute").rstrip("/")
 TELEGRAM_URL = os.getenv("TELEGRAM_URL", "https://t.me/OpenRepos").rstrip("/")
-ENFORCE_CANONICAL_HOST = False
 SEO_LAST_REVIEWED = "2026-12-27"
 MAX_LOG_ROWS = int(os.getenv("MAX_LOG_ROWS", "500"))
 

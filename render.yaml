@@ -23,11 +23,6 @@ services:
         value: https://github.com/xunezly/renderoute
       - key: TELEGRAM_URL
         value: https://t.me/OpenRepos
-      # Leave ENFORCE_CANONICAL_HOST as "false" so Render serves on its own
-      # *.onrender.com URL without redirecting. Set SITE_URL to your custom
-      # domain and switch ENFORCE_CANONICAL_HOST to "true" when you attach one.
-      - key: ENFORCE_CANONICAL_HOST
-        value: "false"
       # Optional: attach a Render PostgreSQL DATABASE_URL (and add psycopg[binary]
       # to requirements.txt) or uncomment the disk block below on Starter+ plans
       # so routers persist across redeploys.
