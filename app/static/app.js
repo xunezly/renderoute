@@ -3,6 +3,8 @@
 
   const state = {
     routers: [],
+    globalRouters: [],
+    selectedGlobalIds: [],
     logs: [],
     meta: {
       base_url: window.location.origin,
@@ -10,6 +12,7 @@
       display_name: "Your account",
       photo_url: "",
       router_limit: 5,
+      global_router_limit: 10,
       storage_hint: "",
     },
     revealedKeys: new Set(),
@@ -108,26 +111,39 @@
     });
   }
 
+  function formatTokens(n) {
+    const num = Number(n || 0);
+    if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2)}M`;
+    if (num >= 10_000) return `${(num / 1_000).toFixed(1)}k`;
+    return num.toLocaleString();
+  }
+
   // --- Data loading ---
   async function loadAll() {
     try {
-      const [me, routersRes, logsRes] = await Promise.all([
+      const [me, routersRes, globalsRes, logsRes] = await Promise.all([
         api("/api/auth/me"),
         api("/api/routers"),
+        api("/api/global-routers"),
         api("/api/logs"),
       ]);
       state.meta.email = me.email || "";
       state.meta.display_name = me.display_name || me.email || "Your account";
       state.meta.photo_url = me.photo_url || "";
       state.meta.router_limit = me.router_limit || 5;
+      state.meta.global_router_limit = me.global_router_limit || globalsRes.limit || 10;
       state.meta.base_url = (me.public_base_url || window.location.origin).replace(/\/$/, "");
       state.meta.storage_hint = (routersRes.stats && routersRes.stats.storage_hint) || "";
 
       state.routers = routersRes.routers || [];
+      state.globalRouters = globalsRes.global_routers || [];
+      state.selectedGlobalIds = state.selectedGlobalIds.filter((id) => state.routers.some((r) => r.id === id));
       state.logs = logsRes.logs || [];
 
       renderMeta(routersRes.stats || {});
       renderRouters();
+      renderGlobalBuilder();
+      renderGlobalRouters();
       renderLogFilter();
       renderLogs();
     } catch (err) {
@@ -165,8 +181,9 @@
     $("stat-active").textContent = stats.active_routers ?? 0;
     $("stat-total").textContent = `${stats.total_routers ?? 0} total`;
     $("stat-models").textContent = stats.total_models ?? 0;
-    $("stat-requests").textContent = stats.total_requests ?? 0;
-    $("stat-errors").textContent = `${stats.total_errors ?? 0} errors`;
+    $("stat-tokens").textContent = formatTokens(stats.total_tokens ?? 0);
+    $("stat-requests-inline").textContent = `${stats.total_requests ?? 0} reqs · ${stats.total_errors ?? 0} err`;
+    $("stat-tokens-breakdown").textContent = `${formatTokens(stats.total_prompt_tokens ?? 0)} in · ${formatTokens(stats.total_completion_tokens ?? 0)} out`;
     $("stat-storage").textContent = stats.storage_backend || "sqlite";
     $("gateway-origin-label").textContent = `Gateway · ${state.meta.base_url}`;
     $("admin-username-display").textContent = state.meta.display_name;
@@ -175,6 +192,15 @@
     if (userPhoto && state.meta.photo_url) userPhoto.src = state.meta.photo_url;
     $("router-count-label").textContent = `${state.routers.length} router${state.routers.length === 1 ? "" : "s"}`;
     updateRouterQuota();
+
+    const gUsed = state.globalRouters.length;
+    const gLimit = state.meta.global_router_limit || 10;
+    $("global-count-label").textContent = `${gUsed} global route${gUsed === 1 ? "" : "s"}`;
+    $("global-quota-label").textContent = `${gUsed} of ${gLimit} global routes used`;
+    $("global-slots-left").textContent = `${Math.max(0, gLimit - gUsed)} available`;
+    $("global-quota-meter").style.width = `${Math.min(100, (gUsed / gLimit) * 100)}%`;
+    $("global-quota-meter").classList.toggle("is-full", gUsed >= gLimit);
+    $("btn-create-global").disabled = gUsed >= gLimit;
   }
 
   function renderRouters() {
@@ -259,9 +285,10 @@
           </div>
 
           <div class="router-stats-row">
-            <span>${icon("activity")}<strong>${r.request_count}</strong> requests</span>
-            <span>${icon("shield-check")}<strong>${r.error_count}</strong> errors</span>
-            <span>Last used ${escapeHtml(formatTimeAgo(r.last_used_at))}</span>
+            <span>${icon("activity")}<strong>${r.request_count}</strong> reqs</span>
+            <span>${icon("zap")}<strong>${formatTokens(r.total_tokens)}</strong> tokens</span>
+            ${r.max_output_tokens ? `<span>${icon("shield-check")}max <strong>${Number(r.max_output_tokens).toLocaleString()}</strong></span>` : ""}
+            <span>${escapeHtml(formatTimeAgo(r.last_used_at))}</span>
           </div>
 
           <div class="router-actions">
@@ -274,6 +301,169 @@
             <button class="icon-btn btn-sm icon-btn-danger" type="button" title="Delete router" aria-label="Delete router" data-action="delete" data-id="${escapeHtml(r.id)}">${icon("trash-2")}</button>
           </div>
         </article>`;
+      })
+      .join("");
+  }
+
+  // --- Global Route (Merge) Builder ---
+  function suggestGlobalName() {
+    if (!state.selectedGlobalIds.length) return "";
+    if (state.selectedGlobalIds.length === state.routers.length && state.routers.length > 1) {
+      return "GLOBAL_ALL";
+    }
+    return state.selectedGlobalIds
+      .map((id) => state.routers.find((r) => r.id === id))
+      .filter(Boolean)
+      .map((r) => r.name.trim().replace(/\s+/g, "_"))
+      .join("_")
+      .slice(0, 80);
+  }
+
+  function drawGlobalConnectors() {
+    const canvas = $("global-canvas");
+    const svg = $("global-svg-layer");
+    const hub = $("global-hub-card");
+    if (!canvas || !svg || !hub) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
+    svg.setAttribute("width", String(rect.width));
+    svg.setAttribute("height", String(rect.height));
+
+    const hubRect = hub.getBoundingClientRect();
+    const endX = hubRect.left - rect.left;
+    const endY = hubRect.top - rect.top + hubRect.height / 2;
+
+    const paths = [];
+    canvas.querySelectorAll(".merge-node-box").forEach((box) => {
+      const bRect = box.getBoundingClientRect();
+      const startX = bRect.right - rect.left;
+      const startY = bRect.top - rect.top + bRect.height / 2;
+      if (Math.abs(endX - startX) < 12) return; // stacked mobile layout
+      const cpOffset = Math.max(42, (endX - startX) * 0.5);
+      const selected = box.classList.contains("is-selected");
+      const d = `M ${startX} ${startY} C ${startX + cpOffset} ${startY}, ${endX - cpOffset} ${endY}, ${endX} ${endY}`;
+      paths.push(`<path d="${d}" class="${selected ? "connector-active" : "connector-idle"}" />`);
+    });
+    svg.innerHTML = paths.join("");
+  }
+
+  function renderGlobalBuilder() {
+    const col = $("global-nodes-col");
+    if (!col) return;
+    if (!state.routers.length) {
+      col.innerHTML = `<div class="muted small" style="padding:18px;">Create at least one router above to start merging routes.</div>`;
+      $("global-preview-name").textContent = "No routers yet";
+      $("global-preview-meta").textContent = "0 connected · 0 models";
+      $("global-preview-models").innerHTML = "";
+      $("global-svg-layer").innerHTML = "";
+      return;
+    }
+
+    col.innerHTML = state.routers
+      .map((r) => {
+        const selected = state.selectedGlobalIds.includes(r.id);
+        const orderIdx = selected ? state.selectedGlobalIds.indexOf(r.id) + 1 : 0;
+        return `
+          <button type="button" class="merge-node-box ${selected ? "is-selected" : ""}" data-global-toggle="${escapeHtml(r.id)}">
+            <span class="merge-node-check">${selected ? orderIdx : "+"}</span>
+            <span class="merge-node-info">
+              <strong>${escapeHtml(r.name)}</strong>
+              <span class="muted small">${escapeHtml(r.provider)} · ${r.models.length} model${r.models.length === 1 ? "" : "s"} · ${formatTokens(r.total_tokens)} tok</span>
+            </span>
+            <span class="pill ${r.is_active ? "pill-green" : "pill-amber"}">${r.is_active ? "Active" : "Paused"}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    const selectedRouters = state.selectedGlobalIds
+      .map((id) => state.routers.find((r) => r.id === id))
+      .filter(Boolean);
+    const mergedModels = [];
+    selectedRouters.forEach((r) => {
+      if (!r.is_active) return;
+      r.models.forEach((m) => {
+        if (!mergedModels.includes(m)) mergedModels.push(m);
+      });
+    });
+
+    const suggested = suggestGlobalName();
+    $("global-preview-name").textContent = suggested || "Select routers";
+    $("global-preview-meta").textContent = `${selectedRouters.length} connected · ${mergedModels.length} model${mergedModels.length === 1 ? "" : "s"}`;
+    $("global-preview-models").innerHTML = mergedModels
+      .slice(0, 6)
+      .map((m) => `<span class="mini-api-tag">${escapeHtml(m)}</span>`)
+      .join("") + (mergedModels.length > 6 ? `<span class="mini-api-tag">+${mergedModels.length - 6}</span>` : "");
+    $("global-hub-card").classList.toggle("has-selection", selectedRouters.length > 0);
+    if (!$("g-name").dataset.custom) {
+      $("g-name").value = suggested;
+    }
+    requestAnimationFrame(drawGlobalConnectors);
+  }
+
+  function renderGlobalRouters() {
+    const container = $("global-routers-container");
+    if (!container) return;
+    if (!state.globalRouters.length) {
+      container.innerHTML = "";
+      return;
+    }
+    const baseUrl = state.meta.base_url;
+    container.innerHTML = state.globalRouters
+      .map((g) => {
+        const revealed = state.revealedKeys.has(`g:${g.id}`);
+        const keyDisplay = revealed ? g.router_api_key : g.router_api_key_masked;
+        const memberPills = (g.members || [])
+          .map((m) => `<span class="pill pill-subtle">${escapeHtml(m.name)}</span>`)
+          .join("");
+        return `
+          <article class="router-card global-route-card ${g.is_active ? "" : "is-paused"}" data-global-id="${escapeHtml(g.id)}">
+            <div class="router-card-head">
+              <div>
+                <div class="router-card-title">
+                  <h3>${escapeHtml(g.name)}</h3>
+                  <span class="pill pill-accent">GLOBAL</span>
+                  <span class="pill ${g.is_active ? "pill-green" : "pill-amber"}">${g.is_active ? "Active" : "Paused"}</span>
+                </div>
+                <div class="router-upstream">${(g.members || []).length} merged router${(g.members || []).length === 1 ? "" : "s"}</div>
+              </div>
+              <span class="pill pill-subtle">${g.models.length} model${g.models.length === 1 ? "" : "s"}</span>
+            </div>
+
+            <div class="models-preview">${memberPills || `<span class="muted small">No active routers connected</span>`}</div>
+
+            <div class="cred-strip">
+              <div class="cred-line">
+                <span class="cred-line-label">Base URL</span>
+                <code>${escapeHtml(baseUrl)}</code>
+                <button class="icon-btn btn-xs" type="button" title="Copy base URL" data-gaction="copy-url" data-value="${escapeHtml(baseUrl)}">${icon("copy")}</button>
+              </div>
+              <div class="cred-line">
+                <span class="cred-line-label">Global Key</span>
+                <code>${escapeHtml(keyDisplay)}</code>
+                <button class="icon-btn btn-xs" type="button" title="${revealed ? "Hide" : "Show"} key" data-gaction="toggle-key" data-id="${escapeHtml(g.id)}">${icon(revealed ? "eye-off" : "eye")}</button>
+                <button class="icon-btn btn-xs" type="button" title="Copy global key" data-gaction="copy-key" data-value="${escapeHtml(g.router_api_key)}">${icon("copy")}</button>
+              </div>
+            </div>
+
+            <div class="router-stats-row">
+              <span>${icon("activity")}<strong>${g.request_count}</strong> reqs</span>
+              <span>${icon("zap")}<strong>${formatTokens(g.total_tokens)}</strong> tokens</span>
+              ${g.max_output_tokens ? `<span>${icon("shield-check")}max <strong>${Number(g.max_output_tokens).toLocaleString()}</strong></span>` : ""}
+              <span>${escapeHtml(formatTimeAgo(g.last_used_at))}</span>
+            </div>
+
+            <div class="router-actions">
+              <button class="btn btn-dark btn-sm" type="button" data-gaction="connect" data-id="${escapeHtml(g.id)}">${icon("plug-zap")} Connect</button>
+              <button class="btn btn-dark btn-sm" type="button" data-gaction="test" data-id="${escapeHtml(g.id)}">${icon("flask-conical")} Test</button>
+              <span class="router-actions-spacer"></span>
+              <button class="icon-btn btn-sm" type="button" title="${g.is_active ? "Pause" : "Resume"} global route" data-gaction="toggle-active" data-id="${escapeHtml(g.id)}">${icon(g.is_active ? "pause" : "play")}</button>
+              <button class="icon-btn btn-sm" type="button" title="Rotate global key" data-gaction="rotate" data-id="${escapeHtml(g.id)}">${icon("refresh-cw")}</button>
+              <button class="icon-btn btn-sm icon-btn-danger" type="button" title="Delete global route" data-gaction="delete" data-id="${escapeHtml(g.id)}">${icon("trash-2")}</button>
+            </div>
+          </article>
+        `;
       })
       .join("");
   }
@@ -333,6 +523,7 @@
     $("r-api-key").value = "";
     $("r-api-key").required = true;
     $("r-api-key-hint").textContent = "Saved to your account's database for upstream requests.";
+    $("r-max-output-tokens").value = "";
     $("manual-model-input").value = "";
     $("fetched-search").value = "";
     $("fetch-status").classList.add("hidden");
@@ -364,6 +555,7 @@
     $("r-base-url").value = router.base_url;
     $("r-api-key").required = false;
     $("r-api-key-hint").textContent = `Current key: ${router.router_api_key_masked ? router.upstream_api_key_masked : "set"}. Leave blank to keep existing key.`;
+    $("r-max-output-tokens").value = router.max_output_tokens || "";
     state.draftModels = [...router.models];
     state.draftDefaultModel = router.default_model || router.models[0] || null;
     renderSelectedModels();
@@ -492,6 +684,7 @@
     errBox.classList.add("hidden");
 
     const editId = $("router-edit-id").value;
+    const rawMaxTokens = $("r-max-output-tokens").value.trim();
     const payload = {
       name: $("r-name").value.trim(),
       provider: $("r-provider").value,
@@ -499,6 +692,7 @@
       api_key: $("r-api-key").value.trim(),
       models: state.draftModels,
       default_model: state.draftDefaultModel,
+      max_output_tokens: rawMaxTokens ? parseInt(rawMaxTokens, 10) : null,
     };
 
     if (!payload.models.length) {
@@ -661,7 +855,10 @@ curl ${openaiBase}/responses \\
     $("test-meta").textContent = "";
 
     try {
-      const res = await api(`/api/routers/${encodeURIComponent(state.activeRouter.id)}/test`, {
+      const testPath = state.activeRouter.is_global
+        ? `/api/global-routers/${encodeURIComponent(state.activeRouter.id)}/test`
+        : `/api/routers/${encodeURIComponent(state.activeRouter.id)}/test`;
+      const res = await api(testPath, {
         method: "POST",
         body: JSON.stringify({
           format: fmt,
@@ -853,6 +1050,115 @@ curl ${openaiBase}/responses \\
       if (e.target === overlay) overlay.classList.add("hidden");
     });
   });
+
+  // Global Route Builder events
+  $("global-nodes-col").addEventListener("click", (e) => {
+    const box = e.target.closest("[data-global-toggle]");
+    if (!box) return;
+    const id = box.dataset.globalToggle;
+    if (state.selectedGlobalIds.includes(id)) {
+      state.selectedGlobalIds = state.selectedGlobalIds.filter((x) => x !== id);
+    } else {
+      state.selectedGlobalIds.push(id);
+    }
+    delete $("g-name").dataset.custom;
+    renderGlobalBuilder();
+  });
+  $("g-name").addEventListener("input", () => {
+    if ($("g-name").value.trim()) $("g-name").dataset.custom = "1";
+    else delete $("g-name").dataset.custom;
+  });
+  $("btn-global-select-all").addEventListener("click", () => {
+    state.selectedGlobalIds = state.routers.map((r) => r.id);
+    delete $("g-name").dataset.custom;
+    renderGlobalBuilder();
+  });
+  $("btn-global-clear").addEventListener("click", () => {
+    state.selectedGlobalIds = [];
+    delete $("g-name").dataset.custom;
+    $("g-name").value = "";
+    $("g-max-tokens").value = "";
+    $("global-form-error").classList.add("hidden");
+    renderGlobalBuilder();
+  });
+  $("global-create-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errBox = $("global-form-error");
+    errBox.classList.add("hidden");
+    if (!state.selectedGlobalIds.length) {
+      errBox.textContent = "Select at least one router box above to create a Global Route.";
+      errBox.classList.remove("hidden");
+      return;
+    }
+    const btn = $("btn-create-global");
+    btn.disabled = true;
+    try {
+      const rawMax = $("g-max-tokens").value.trim();
+      const created = await api("/api/global-routers", {
+        method: "POST",
+        body: JSON.stringify({
+          name: $("g-name").value.trim(),
+          member_router_ids: state.selectedGlobalIds,
+          max_output_tokens: rawMax ? parseInt(rawMax, 10) : null,
+        }),
+      });
+      state.selectedGlobalIds = [];
+      delete $("g-name").dataset.custom;
+      $("g-name").value = "";
+      $("g-max-tokens").value = "";
+      showToast(`Created global route "${created.name}"`);
+      await loadAll();
+      openConnectModal(created);
+    } catch (err) {
+      errBox.textContent = err.message || "Failed to create global route.";
+      errBox.classList.remove("hidden");
+    } finally {
+      btn.disabled = state.globalRouters.length >= state.meta.global_router_limit;
+    }
+  });
+  $("global-routers-container").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-gaction]");
+    if (!btn) return;
+    const action = btn.dataset.gaction;
+    if (action === "copy-url") { copyText(btn.dataset.value, "Base URL copied"); return; }
+    if (action === "copy-key") { copyText(btn.dataset.value, "Global API key copied"); return; }
+    const id = btn.dataset.id;
+    const g = state.globalRouters.find((x) => x.id === id);
+    if (!g) return;
+    if (action === "toggle-key") {
+      const key = `g:${id}`;
+      if (state.revealedKeys.has(key)) state.revealedKeys.delete(key);
+      else state.revealedKeys.add(key);
+      renderGlobalRouters();
+    } else if (action === "connect") {
+      openConnectModal(g);
+    } else if (action === "test") {
+      openTestModal(g);
+    } else if (action === "toggle-active") {
+      try {
+        await api(`/api/global-routers/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ is_active: !g.is_active }) });
+        showToast(g.is_active ? `Paused "${g.name}"` : `Resumed "${g.name}"`);
+        await loadAll();
+      } catch (err) { showToast(err.message); }
+    } else if (action === "rotate") {
+      if (!confirm(`Rotate API key for global route "${g.name}"?`)) return;
+      try {
+        const updated = await api(`/api/global-routers/${encodeURIComponent(id)}/rotate-key`, { method: "POST" });
+        state.revealedKeys.add(`g:${id}`);
+        showToast("Global API key rotated");
+        await loadAll();
+        openConnectModal(updated);
+      } catch (err) { showToast(err.message); }
+    } else if (action === "delete") {
+      if (!confirm(`Delete global route "${g.name}"? Member routers will not be deleted.`)) return;
+      try {
+        await api(`/api/global-routers/${encodeURIComponent(id)}`, { method: "DELETE" });
+        showToast(`Deleted global route "${g.name}"`);
+        await loadAll();
+      } catch (err) { showToast(err.message); }
+    }
+  });
+  window.addEventListener("resize", () => requestAnimationFrame(drawGlobalConnectors));
 
   $("btn-run-test").addEventListener("click", runTest);
   $("log-router-filter").addEventListener("change", refreshLogs);

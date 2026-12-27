@@ -19,6 +19,7 @@ from app.config import (
     BASE_DIR,
     COOKIE_NAME,
     COOKIE_SECURE,
+    MAX_GLOBAL_ROUTERS_PER_USER,
     MAX_ROUTERS_PER_USER,
     RENDER_EXTERNAL_URL,
     SEO_LAST_REVIEWED,
@@ -28,7 +29,7 @@ from app.config import (
     firebase_client_config,
     SESSION_TTL_SECONDS,
 )
-from app.db import RouterLimitReached, db
+from app.db import GlobalRouterLimitReached, RouterLimitReached, db
 from app.litellm_gateway import (
     count_anthropic_tokens,
     evict_litellm_router,
@@ -303,6 +304,8 @@ def _resolve_router_for_gateway(request: Request, slug: str | None = None) -> di
         )
     router = db.get_router_by_api_key(api_key)
     if not router:
+        router = db.get_global_router_by_api_key(api_key)
+    if not router:
         raise HTTPException(status_code=401, detail="Invalid router API key.")
     if slug and router["slug"] != slug:
         raise HTTPException(
@@ -313,6 +316,11 @@ def _resolve_router_for_gateway(request: Request, slug: str | None = None) -> di
         raise HTTPException(
             status_code=403,
             detail=f"Router '{router['name']}' is currently paused.",
+        )
+    if router.get("is_global") and not (router.get("member_routers") or []):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Global route '{router['name']}' has no active connected routers.",
         )
     return router
 
@@ -382,6 +390,7 @@ class RouterCreateRequest(BaseModel):
     api_key: str = Field(min_length=1, max_length=1000)
     models: list[str] = Field(min_length=1)
     default_model: str | None = None
+    max_output_tokens: int | None = Field(default=None, ge=1, le=1_000_000)
 
 
 class RouterUpdateRequest(BaseModel):
@@ -391,6 +400,20 @@ class RouterUpdateRequest(BaseModel):
     api_key: str | None = None
     models: list[str] | None = None
     default_model: str | None = None
+    max_output_tokens: int | None = Field(default=None, ge=1, le=1_000_000)
+    is_active: bool | None = None
+
+
+class GlobalRouterCreateRequest(BaseModel):
+    name: str = Field(default="", max_length=100)
+    member_router_ids: list[str] = Field(min_length=1)
+    max_output_tokens: int | None = Field(default=None, ge=1, le=1_000_000)
+
+
+class GlobalRouterUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=100)
+    member_router_ids: list[str] | None = None
+    max_output_tokens: int | None = Field(default=None, ge=1, le=1_000_000)
     is_active: bool | None = None
 
 
@@ -463,7 +486,8 @@ async def dashboard_page(request: Request) -> Response:
         "current_user": user,
         "firebase_config": firebase_client_config(),
         "router_limit": MAX_ROUTERS_PER_USER,
-        **_seo_context("Your model gateways | RendeRoute", "Manage your private AI model gateways.", "/dashboard", index=False),
+        "global_router_limit": MAX_GLOBAL_ROUTERS_PER_USER,
+        **_seo_context("Your model gateways | RendeRoute", "Manage your private AI model gateways.", "/dashboard", index=False, origin=_request_origin(request)),
     })
 
 
@@ -596,6 +620,7 @@ async def api_me(request: Request, user: dict[str, Any] = Depends(require_user))
         "photo_url": user["photo_url"],
         "public_base_url": _public_base_url(request),
         "router_limit": MAX_ROUTERS_PER_USER,
+        "global_router_limit": MAX_GLOBAL_ROUTERS_PER_USER,
         "role": "user",
     }
 
@@ -727,6 +752,7 @@ async def api_create_router(body: RouterCreateRequest, user: dict[str, Any] = De
             owner_id=user["id"],
             models=clean_models,
             default_model=body.default_model,
+            max_output_tokens=body.max_output_tokens,
         )
     except RouterLimitReached as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -742,6 +768,7 @@ async def api_update_router(
         raise HTTPException(status_code=400, detail="Base URL must start with http:// or https://")
     if body.models is not None and not [m.strip() for m in body.models if m and m.strip()]:
         raise HTTPException(status_code=400, detail="Router must keep at least one model.")
+    update_max_flag = "max_output_tokens" in body.model_fields_set
     updated = db.update_router(
         router_id,
         user["id"],
@@ -751,6 +778,8 @@ async def api_update_router(
         upstream_api_key=body.api_key,
         models=body.models,
         default_model=body.default_model,
+        max_output_tokens=body.max_output_tokens,
+        update_max_output_tokens=update_max_flag,
         is_active=body.is_active,
     )
     if not updated:
@@ -777,18 +806,10 @@ async def api_delete_router(router_id: str, user: dict[str, Any] = Depends(requi
     return {"ok": True}
 
 
-@app.post("/api/routers/{router_id}/test")
-async def api_test_router(
-    router_id: str,
-    body: RouterTestRequest,
-    user: dict[str, Any] = Depends(require_user),
-) -> dict[str, Any]:
-    router = db.get_router(router_id, include_secrets=True, user_id=user["id"])
-    if not router:
-        raise HTTPException(status_code=404, detail="Router not found.")
-
+async def _execute_router_test(router: dict[str, Any], body: RouterTestRequest) -> dict[str, Any]:
     started = time.perf_counter()
     endpoint = "/v1/messages"
+    is_global = bool(router.get("is_global"))
     model = body.model or router.get("default_model") or (router["models"][0] if router["models"] else None)
 
     try:
@@ -869,6 +890,8 @@ async def api_test_router(
             latency_ms=latency_ms,
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
+            is_global=is_global,
+            owner_id_override=router.get("owner_id"),
         )
         return {"status_code": 200, "latency_ms": latency_ms, "response": data}
     except Exception as exc:
@@ -883,8 +906,115 @@ async def api_test_router(
             status_code=status_code,
             latency_ms=latency_ms,
             error_message=message,
+            is_global=is_global,
+            owner_id_override=router.get("owner_id"),
         )
         return {"status_code": status_code, "latency_ms": latency_ms, "response": {"error": message}}
+
+
+@app.post("/api/routers/{router_id}/test")
+async def api_test_router(
+    router_id: str,
+    body: RouterTestRequest,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    router = db.get_router(router_id, include_secrets=True, user_id=user["id"])
+    if not router:
+        raise HTTPException(status_code=404, detail="Router not found.")
+    return await _execute_router_test(router, body)
+
+
+# ---------------------------------------------------------------------------
+# Global Routes (Merged Routers) API
+# ---------------------------------------------------------------------------
+
+@app.get("/api/global-routers")
+async def api_list_global_routers(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    return {
+        "global_routers": db.list_global_routers(user_id=user["id"]),
+        "limit": MAX_GLOBAL_ROUTERS_PER_USER,
+    }
+
+
+@app.post("/api/global-routers", status_code=201)
+async def api_create_global_router(
+    body: GlobalRouterCreateRequest,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    try:
+        return db.create_global_router(
+            owner_id=user["id"],
+            name=body.name,
+            member_router_ids=body.member_router_ids,
+            max_output_tokens=body.max_output_tokens,
+        )
+    except GlobalRouterLimitReached as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put("/api/global-routers/{global_router_id}")
+async def api_update_global_router(
+    global_router_id: str,
+    body: GlobalRouterUpdateRequest,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    update_max_flag = "max_output_tokens" in body.model_fields_set
+    try:
+        updated = db.update_global_router(
+            global_router_id,
+            user["id"],
+            name=body.name,
+            member_router_ids=body.member_router_ids,
+            max_output_tokens=body.max_output_tokens,
+            update_max_output_tokens=update_max_flag,
+            is_active=body.is_active,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=404, detail="Global route not found.")
+    evict_litellm_router(global_router_id)
+    return updated
+
+
+@app.post("/api/global-routers/{global_router_id}/rotate-key")
+async def api_rotate_global_router_key(
+    global_router_id: str,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    updated = db.rotate_global_router_key(global_router_id, user["id"])
+    if not updated:
+        raise HTTPException(status_code=404, detail="Global route not found.")
+    evict_litellm_router(global_router_id)
+    return updated
+
+
+@app.delete("/api/global-routers/{global_router_id}")
+async def api_delete_global_router(
+    global_router_id: str,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    deleted = db.delete_global_router(global_router_id, user["id"])
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Global route not found.")
+    evict_litellm_router(global_router_id)
+    return {"ok": True}
+
+
+@app.post("/api/global-routers/{global_router_id}/test")
+async def api_test_global_router(
+    global_router_id: str,
+    body: RouterTestRequest,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    router = db.get_global_router(global_router_id, user_id=user["id"], include_member_secrets=True)
+    if not router:
+        raise HTTPException(status_code=404, detail="Global route not found.")
+    if not (router.get("member_routers") or []):
+        raise HTTPException(status_code=400, detail="This global route has no active connected routers.")
+    return await _execute_router_test(router, body)
 
 
 # ---------------------------------------------------------------------------
@@ -913,16 +1043,47 @@ async def api_clear_logs(user: dict[str, Any] = Depends(require_user)) -> dict[s
 
 async def _handle_list_models(request: Request, slug: str | None = None) -> JSONResponse:
     router = _resolve_router_for_gateway(request, slug=slug)
+    is_global = bool(router.get("is_global"))
+    model_owners = router.get("model_owners") or {}
     data = [
         {
             "id": m,
             "object": "model",
             "created": int(router["created_at"]),
-            "owned_by": f"renderoute:{router['slug']}",
+            "owned_by": (
+                f"renderoute-global:{router['slug']}({','.join(model_owners.get(m, []))})"
+                if is_global
+                else f"renderoute:{router['slug']}"
+            ),
         }
         for m in router["models"]
     ]
     return JSONResponse(content={"object": "list", "data": data})
+
+
+def _make_stream_usage_recorder(
+    router: dict[str, Any],
+    endpoint: str,
+    model: str,
+    started: float,
+) -> Any:
+    is_global = bool(router.get("is_global"))
+    def _record(prompt_tokens: int | None, completion_tokens: int | None) -> None:
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        db.record_request(
+            router_id=router["id"],
+            router_name=router["name"],
+            endpoint=endpoint,
+            model=model,
+            stream=True,
+            status_code=200,
+            latency_ms=latency_ms,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            is_global=is_global,
+            owner_id_override=router.get("owner_id"),
+        )
+    return _record
 
 
 async def _handle_chat_completions(request: Request, slug: str | None = None) -> Response:
@@ -939,20 +1100,13 @@ async def _handle_chat_completions(request: Request, slug: str | None = None) ->
     started = time.perf_counter()
     req_model = payload.get("model") if isinstance(payload, dict) else None
     is_stream = bool(payload.get("stream", False)) if isinstance(payload, dict) else False
+    is_global = bool(router.get("is_global"))
 
     try:
-        streamed, used_model, result = await run_chat_completions(router, payload)
+        on_usage = _make_stream_usage_recorder(router, "/v1/chat/completions", str(req_model or ""), started) if is_stream else None
+        streamed, used_model, result = await run_chat_completions(router, payload, on_usage=on_usage)
         latency_ms = int((time.perf_counter() - started) * 1000)
         if streamed:
-            db.record_request(
-                router_id=router["id"],
-                router_name=router["name"],
-                endpoint="/v1/chat/completions",
-                model=used_model,
-                stream=True,
-                status_code=200,
-                latency_ms=latency_ms,
-            )
             return StreamingResponse(
                 result,
                 media_type="text/event-stream",
@@ -969,6 +1123,8 @@ async def _handle_chat_completions(request: Request, slug: str | None = None) ->
             latency_ms=latency_ms,
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
+            is_global=is_global,
+            owner_id_override=router.get("owner_id"),
         )
         return JSONResponse(content=result)
     except Exception as exc:
@@ -983,6 +1139,8 @@ async def _handle_chat_completions(request: Request, slug: str | None = None) ->
             status_code=status_code,
             latency_ms=latency_ms,
             error_message=message,
+            is_global=is_global,
+            owner_id_override=router.get("owner_id"),
         )
         return _openai_error_response(status_code, message)
 
@@ -1001,20 +1159,13 @@ async def _handle_responses(request: Request, slug: str | None = None) -> Respon
     started = time.perf_counter()
     req_model = payload.get("model") if isinstance(payload, dict) else None
     is_stream = bool(payload.get("stream", False)) if isinstance(payload, dict) else False
+    is_global = bool(router.get("is_global"))
 
     try:
-        streamed, used_model, result = await run_responses(router, payload)
+        on_usage = _make_stream_usage_recorder(router, "/v1/responses", str(req_model or ""), started) if is_stream else None
+        streamed, used_model, result = await run_responses(router, payload, on_usage=on_usage)
         latency_ms = int((time.perf_counter() - started) * 1000)
         if streamed:
-            db.record_request(
-                router_id=router["id"],
-                router_name=router["name"],
-                endpoint="/v1/responses",
-                model=used_model,
-                stream=True,
-                status_code=200,
-                latency_ms=latency_ms,
-            )
             return StreamingResponse(
                 result,
                 media_type="text/event-stream",
@@ -1031,6 +1182,8 @@ async def _handle_responses(request: Request, slug: str | None = None) -> Respon
             latency_ms=latency_ms,
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
+            is_global=is_global,
+            owner_id_override=router.get("owner_id"),
         )
         return JSONResponse(content=result)
     except Exception as exc:
@@ -1045,6 +1198,8 @@ async def _handle_responses(request: Request, slug: str | None = None) -> Respon
             status_code=status_code,
             latency_ms=latency_ms,
             error_message=message,
+            is_global=is_global,
+            owner_id_override=router.get("owner_id"),
         )
         return _openai_error_response(status_code, message)
 
@@ -1063,20 +1218,13 @@ async def _handle_anthropic_messages(request: Request, slug: str | None = None) 
     started = time.perf_counter()
     req_model = payload.get("model") if isinstance(payload, dict) else None
     is_stream = bool(payload.get("stream", False)) if isinstance(payload, dict) else False
+    is_global = bool(router.get("is_global"))
 
     try:
-        streamed, used_model, result = await run_anthropic_messages(router, payload)
+        on_usage = _make_stream_usage_recorder(router, "/v1/messages", str(req_model or ""), started) if is_stream else None
+        streamed, used_model, result = await run_anthropic_messages(router, payload, on_usage=on_usage)
         latency_ms = int((time.perf_counter() - started) * 1000)
         if streamed:
-            db.record_request(
-                router_id=router["id"],
-                router_name=router["name"],
-                endpoint="/v1/messages",
-                model=used_model,
-                stream=True,
-                status_code=200,
-                latency_ms=latency_ms,
-            )
             return StreamingResponse(
                 result,
                 media_type="text/event-stream",
@@ -1093,6 +1241,8 @@ async def _handle_anthropic_messages(request: Request, slug: str | None = None) 
             latency_ms=latency_ms,
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
+            is_global=is_global,
+            owner_id_override=router.get("owner_id"),
         )
         return JSONResponse(content=result)
     except Exception as exc:
@@ -1107,6 +1257,8 @@ async def _handle_anthropic_messages(request: Request, slug: str | None = None) 
             status_code=status_code,
             latency_ms=latency_ms,
             error_message=message,
+            is_global=is_global,
+            owner_id_override=router.get("owner_id"),
         )
         return _anthropic_error_response(status_code, message)
 

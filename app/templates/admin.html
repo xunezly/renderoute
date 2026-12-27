@@ -49,9 +49,9 @@
         <span class="stat-meta">Across all signed-up accounts</span>
       </article>
       <article class="stat-card">
-        <div class="stat-top"><span class="stat-label">ROUTED REQUESTS</span><span class="stat-icon blue">{{ icon('activity') }}</span></div>
-        <div class="stat-number-row"><strong class="stat-value" id="adm-total-requests">0</strong><span class="stat-trend neutral" id="adm-total-errors">0 errors</span></div>
-        <span class="stat-meta">All-time gateway traffic</span>
+        <div class="stat-top"><span class="stat-label">TOTAL TOKENS</span><span class="stat-icon blue">{{ icon('activity') }}</span></div>
+        <div class="stat-number-row"><strong class="stat-value" id="adm-total-tokens">0</strong><span class="stat-trend neutral" id="adm-total-requests">0 reqs</span></div>
+        <span class="stat-meta" id="adm-total-errors">0 errors</span>
       </article>
       <article class="stat-card">
         <div class="stat-top"><span class="stat-label">SESSION SECURITY</span><span class="stat-icon amber">{{ icon('shield-check') }}</span></div>
@@ -139,13 +139,14 @@
               <th>USER</th>
               <th>EMAIL</th>
               <th>ROUTERS</th>
+              <th>TOKENS</th>
               <th>SIGNED UP</th>
               <th>LAST SIGN-IN</th>
               <th>STATUS</th>
             </tr>
           </thead>
           <tbody id="adm-users-tbody">
-            <tr><td colspan="6" class="table-empty">Loading users...</td></tr>
+            <tr><td colspan="7" class="table-empty">Loading users...</td></tr>
           </tbody>
         </table>
       </div>

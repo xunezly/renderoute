@@ -55,10 +55,17 @@
     el.classList.remove("hidden");
   }
 
+  function formatTokens(n) {
+    const num = Number(n || 0);
+    if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2)}M`;
+    if (num >= 10_000) return `${(num / 1_000).toFixed(1)}k`;
+    return num.toLocaleString();
+  }
+
   function renderUsers(users) {
     const tbody = $("adm-users-tbody");
     if (!users.length) {
-      tbody.innerHTML = `<tr><td colspan="6" class="table-empty">No users have signed up yet.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="table-empty">No users have signed up yet.</td></tr>`;
       return;
     }
     tbody.innerHTML = users
@@ -66,11 +73,13 @@
         const statusPill = u.is_active
           ? `<span class="pill pill-green">Active</span>`
           : `<span class="pill pill-red">Disabled</span>`;
+        const globalNote = u.global_router_count ? ` + ${u.global_router_count} global` : "";
         return `
           <tr>
             <td><strong>${escapeHtml(u.display_name || "User")}</strong></td>
             <td><code>${escapeHtml(u.email)}</code></td>
-            <td>${Number(u.router_count || 0)}</td>
+            <td>${Number(u.router_count || 0)}${escapeHtml(globalNote)}</td>
+            <td><strong>${formatTokens(u.total_tokens || 0)}</strong></td>
             <td class="muted">${escapeHtml(formatDateTime(u.created_at))}</td>
             <td class="muted">${escapeHtml(formatDateTime(u.last_login_at))}</td>
             <td>${statusPill}</td>
@@ -113,8 +122,9 @@
       $("adm-total-users").textContent = o.total_users ?? 0;
       $("adm-active-users").textContent = `${o.active_users ?? 0} active`;
       $("adm-total-routers").textContent = o.total_routers ?? 0;
-      $("adm-active-routers").textContent = `${o.active_routers ?? 0} active`;
-      $("adm-total-requests").textContent = o.total_requests ?? 0;
+      $("adm-active-routers").textContent = `${o.active_routers ?? 0} active · ${o.total_global_routers ?? 0} global`;
+      $("adm-total-tokens").textContent = formatTokens(o.total_tokens ?? 0);
+      $("adm-total-requests").textContent = `${o.total_requests ?? 0} reqs`;
       $("adm-total-errors").textContent = `${o.total_errors ?? 0} errors`;
       $("adm-storage-label").textContent = o.storage_backend || "sqlite";
       $("adm-storage-hint").textContent = o.storage_hint ? `Storage: ${o.storage_hint}` : "";

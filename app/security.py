@@ -52,6 +52,10 @@ def generate_router_api_key() -> str:
     return f"ro-{secrets.token_urlsafe(32)}"
 
 
+def generate_global_router_api_key() -> str:
+    return f"rog-{secrets.token_urlsafe(32)}"
+
+
 def hash_api_key(api_key: str) -> str:
     return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
 

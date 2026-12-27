@@ -4,7 +4,7 @@ import asyncio
 import importlib.metadata
 import json
 import threading
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Callable
 from urllib.parse import urlparse
 
 import httpx
@@ -19,7 +19,7 @@ litellm.suppress_debug_info = True
 litellm.drop_params = True
 litellm.use_chat_completions_url_for_anthropic_messages = True
 
-_ROUTER_CACHE: dict[tuple[str, float], litellm.Router] = {}
+_ROUTER_CACHE: dict[Any, litellm.Router] = {}
 _CACHE_LOCK = threading.RLock()
 
 
@@ -129,13 +129,12 @@ def _build_api_base(provider: str, base_url: str) -> str:
     return clean
 
 
-def _build_litellm_router(router_record: dict[str, Any]) -> litellm.Router:
+def _build_deployments_for_router(router_record: dict[str, Any]) -> list[dict[str, Any]]:
     provider = (router_record.get("provider") or "openai").strip().lower()
     api_base = _build_api_base(provider, router_record["base_url"])
     api_key = router_record["upstream_api_key"]
     models: list[str] = router_record.get("models") or []
-
-    model_list: list[dict[str, Any]] = []
+    deployments: list[dict[str, Any]] = []
     for model_name in models:
         litellm_model = _normalize_litellm_model(provider, model_name)
         params: dict[str, Any] = {
@@ -145,12 +144,27 @@ def _build_litellm_router(router_record: dict[str, Any]) -> litellm.Router:
         }
         if api_base:
             params["api_base"] = api_base
-        model_list.append(
+        deployments.append(
             {
                 "model_name": model_name,
                 "litellm_params": params,
             }
         )
+    return deployments
+
+
+def _build_litellm_router(router_record: dict[str, Any]) -> litellm.Router:
+    if router_record.get("is_global"):
+        members: list[dict[str, Any]] = router_record.get("member_routers") or []
+        model_list: list[dict[str, Any]] = []
+        for member in members:
+            model_list.extend(_build_deployments_for_router(member))
+        if not model_list:
+            raise ValueError("This global route has no active connected routers with models.")
+    else:
+        model_list = _build_deployments_for_router(router_record)
+        if not model_list:
+            raise ValueError("This router has no models configured.")
 
     return litellm.Router(
         model_list=model_list,
@@ -162,14 +176,21 @@ def _build_litellm_router(router_record: dict[str, Any]) -> litellm.Router:
 
 
 def get_litellm_router(router_record: dict[str, Any]) -> litellm.Router:
-    cache_key = (router_record["id"], float(router_record["updated_at"]))
+    if router_record.get("is_global"):
+        members = router_record.get("member_routers") or []
+        member_sig = tuple((m["id"], float(m["updated_at"])) for m in members)
+        cache_key: Any = ("global", router_record["id"], float(router_record["updated_at"]), member_sig)
+        match_id = router_record["id"]
+    else:
+        cache_key = ("single", router_record["id"], float(router_record["updated_at"]))
+        match_id = router_record["id"]
+
     with _CACHE_LOCK:
         cached = _ROUTER_CACHE.get(cache_key)
         if cached is not None:
             return cached
-        # Evict any stale version for this router_id
         for k in list(_ROUTER_CACHE.keys()):
-            if k[0] == router_record["id"]:
+            if len(k) >= 2 and k[1] == match_id:
                 _ROUTER_CACHE.pop(k, None)
         instance = _build_litellm_router(router_record)
         _ROUTER_CACHE[cache_key] = instance
@@ -179,8 +200,75 @@ def get_litellm_router(router_record: dict[str, Any]) -> litellm.Router:
 def evict_litellm_router(router_id: str) -> None:
     with _CACHE_LOCK:
         for k in list(_ROUTER_CACHE.keys()):
-            if k[0] == router_id:
+            if len(k) >= 2 and k[1] == router_id:
                 _ROUTER_CACHE.pop(k, None)
+            elif len(k) >= 4 and isinstance(k[3], tuple) and any(mid == router_id for mid, _ in k[3]):
+                _ROUTER_CACHE.pop(k, None)
+
+
+def _effective_max_output_tokens(router_record: dict[str, Any], model: str) -> int | None:
+    candidates: list[int] = []
+    raw_self = router_record.get("max_output_tokens")
+    if raw_self is not None and int(raw_self) > 0:
+        candidates.append(int(raw_self))
+    if router_record.get("is_global"):
+        member_caps = [
+            int(m["max_output_tokens"])
+            for m in (router_record.get("member_routers") or [])
+            if model in (m.get("models") or []) and m.get("max_output_tokens") and int(m["max_output_tokens"]) > 0
+        ]
+        # Only inherit a member cap when a single member serves this model
+        # (or take the minimum when multiple share the same model).
+        if member_caps:
+            candidates.append(min(member_caps))
+    return min(candidates) if candidates else None
+
+
+def _apply_max_output_tokens(kwargs: dict[str, Any], limit: int | None, mode: str) -> None:
+    if not limit or limit <= 0:
+        return
+    if mode == "chat":
+        req_max = kwargs.get("max_tokens")
+        req_comp = kwargs.get("max_completion_tokens")
+        if req_comp is not None:
+            try:
+                kwargs["max_completion_tokens"] = min(int(req_comp), limit)
+            except (TypeError, ValueError):
+                kwargs["max_completion_tokens"] = limit
+        if req_max is not None:
+            try:
+                kwargs["max_tokens"] = min(int(req_max), limit)
+            except (TypeError, ValueError):
+                kwargs["max_tokens"] = limit
+        elif req_comp is None:
+            kwargs["max_tokens"] = limit
+    elif mode == "anthropic":
+        req_max = kwargs.get("max_tokens")
+        if req_max is not None:
+            try:
+                kwargs["max_tokens"] = min(int(req_max), limit)
+            except (TypeError, ValueError):
+                kwargs["max_tokens"] = limit
+        else:
+            kwargs["max_tokens"] = min(4096, limit)
+    elif mode == "responses":
+        req_max = kwargs.get("max_output_tokens")
+        if req_max is not None:
+            try:
+                kwargs["max_output_tokens"] = min(int(req_max), limit)
+            except (TypeError, ValueError):
+                kwargs["max_output_tokens"] = limit
+        else:
+            kwargs["max_output_tokens"] = limit
+
+
+def _resolve_provider_and_base_for_model(router_record: dict[str, Any], model: str) -> tuple[str, str]:
+    if router_record.get("is_global"):
+        for m in router_record.get("member_routers") or []:
+            if model in (m.get("models") or []):
+                return (m.get("provider") or "openai").strip().lower(), str(m.get("base_url") or "")
+        return "openai", ""
+    return (router_record.get("provider") or "openai").strip().lower(), str(router_record.get("base_url") or "")
 
 
 def resolve_model_name(router_record: dict[str, Any], requested_model: str | None) -> str:
@@ -223,70 +311,151 @@ def _format_sse_chunk(chunk: Any) -> bytes:
     return f"data: {serialized}\n\n".encode("utf-8")
 
 
-async def iter_openai_sse(stream: AsyncIterator[Any]) -> AsyncIterator[bytes]:
-    async for chunk in stream:
-        yield _format_sse_chunk(chunk)
-    yield b"data: [DONE]\n\n"
+UsageCallback = Callable[[int | None, int | None], None]
 
 
-async def iter_responses_sse(stream: AsyncIterator[Any]) -> AsyncIterator[bytes]:
-    async for chunk in stream:
-        yield _format_sse_chunk(chunk)
+async def iter_openai_sse(
+    stream: AsyncIterator[Any],
+    on_usage: UsageCallback | None = None,
+) -> AsyncIterator[bytes]:
+    prompt_tok: int | None = None
+    comp_tok: int | None = None
+    try:
+        async for chunk in stream:
+            payload = to_serializable(chunk) if not isinstance(chunk, (bytes, str)) else None
+            if isinstance(payload, dict):
+                p, c = _extract_usage(payload)
+                if p is not None:
+                    prompt_tok = p
+                if c is not None:
+                    comp_tok = c
+            yield _format_sse_chunk(chunk)
+        yield b"data: [DONE]\n\n"
+    finally:
+        if on_usage:
+            try:
+                on_usage(prompt_tok, comp_tok)
+            except Exception:
+                pass
 
 
-async def iter_anthropic_sse(stream: AsyncIterator[Any]) -> AsyncIterator[bytes]:
-    async for chunk in stream:
-        if isinstance(chunk, bytes):
-            yield chunk
-        elif isinstance(chunk, str):
-            yield chunk.encode("utf-8")
-        else:
-            payload = to_serializable(chunk)
-            ev = payload.get("type") if isinstance(payload, dict) else None
-            data = json.dumps(payload, ensure_ascii=False)
-            if ev:
-                yield f"event: {ev}\ndata: {data}\n\n".encode("utf-8")
+async def iter_responses_sse(
+    stream: AsyncIterator[Any],
+    on_usage: UsageCallback | None = None,
+) -> AsyncIterator[bytes]:
+    prompt_tok: int | None = None
+    comp_tok: int | None = None
+    try:
+        async for chunk in stream:
+            payload = to_serializable(chunk) if not isinstance(chunk, (bytes, str)) else None
+            if isinstance(payload, dict):
+                p, c = _extract_usage(payload)
+                if p is None and isinstance(payload.get("response"), dict):
+                    p, c = _extract_usage(payload["response"])
+                if p is not None:
+                    prompt_tok = p
+                if c is not None:
+                    comp_tok = c
+            yield _format_sse_chunk(chunk)
+    finally:
+        if on_usage:
+            try:
+                on_usage(prompt_tok, comp_tok)
+            except Exception:
+                pass
+
+
+async def iter_anthropic_sse(
+    stream: AsyncIterator[Any],
+    on_usage: UsageCallback | None = None,
+) -> AsyncIterator[bytes]:
+    prompt_tok: int | None = None
+    comp_tok: int | None = None
+    try:
+        async for chunk in stream:
+            raw_bytes: bytes
+            if isinstance(chunk, bytes):
+                raw_bytes = chunk
+            elif isinstance(chunk, str):
+                raw_bytes = chunk.encode("utf-8")
             else:
-                yield f"data: {data}\n\n".encode("utf-8")
+                payload = to_serializable(chunk)
+                ev = payload.get("type") if isinstance(payload, dict) else None
+                data = json.dumps(payload, ensure_ascii=False)
+                raw_bytes = f"event: {ev}\ndata: {data}\n\n".encode("utf-8") if ev else f"data: {data}\n\n".encode("utf-8")
+            if on_usage:
+                try:
+                    for line in raw_bytes.decode("utf-8", errors="ignore").splitlines():
+                        if line.startswith("data: "):
+                            evt = json.loads(line[6:].strip())
+                            if isinstance(evt, dict):
+                                if evt.get("type") == "message_start" and isinstance(evt.get("message"), dict):
+                                    p, c = _extract_usage(evt["message"])
+                                    if p is not None:
+                                        prompt_tok = p
+                                    if c is not None:
+                                        comp_tok = c
+                                else:
+                                    p, c = _extract_usage(evt)
+                                    if p is not None:
+                                        prompt_tok = p
+                                    if c is not None:
+                                        comp_tok = c
+                except Exception:
+                    pass
+            yield raw_bytes
+    finally:
+        if on_usage:
+            try:
+                on_usage(prompt_tok, comp_tok)
+            except Exception:
+                pass
 
 
 async def run_chat_completions(
     router_record: dict[str, Any],
     payload: dict[str, Any],
+    on_usage: UsageCallback | None = None,
 ) -> tuple[bool, str, Any]:
     """Route /v1/chat/completions strictly through litellm.Router.acompletion."""
     model = resolve_model_name(router_record, payload.get("model"))
     kwargs = dict(payload)
     kwargs["model"] = model
+    _apply_max_output_tokens(kwargs, _effective_max_output_tokens(router_record, model), "chat")
     stream = bool(kwargs.get("stream", False))
+    if stream and "stream_options" not in kwargs:
+        kwargs["stream_options"] = {"include_usage": True}
     litellm_router = get_litellm_router(router_record)
     result = await litellm_router.acompletion(**kwargs)
     if stream:
-        return True, model, iter_openai_sse(result)  # type: ignore[arg-type]
+        return True, model, iter_openai_sse(result, on_usage=on_usage)  # type: ignore[arg-type]
     return False, model, to_serializable(result)
 
 
 async def run_anthropic_messages(
     router_record: dict[str, Any],
     payload: dict[str, Any],
+    on_usage: UsageCallback | None = None,
 ) -> tuple[bool, str, Any]:
     """Route /v1/messages strictly through litellm.Router.aanthropic_messages."""
     model = resolve_model_name(router_record, payload.get("model"))
     kwargs = dict(payload)
     kwargs["model"] = model
-    # Anthropic Messages API requires max_tokens; default safely if omitted.
+    # Anthropic Messages API requires max_tokens; apply cap if configured.
     kwargs.setdefault("max_tokens", 4096)
+    _apply_max_output_tokens(kwargs, _effective_max_output_tokens(router_record, model), "anthropic")
     stream = bool(kwargs.get("stream", False))
     litellm_router = get_litellm_router(router_record)
     result = await litellm_router.aanthropic_messages(**kwargs)
     if stream:
-        return True, model, iter_anthropic_sse(result)  # type: ignore[arg-type]
+        return True, model, iter_anthropic_sse(result, on_usage=on_usage)  # type: ignore[arg-type]
     return False, model, to_serializable(result)
 
 
 async def run_responses(
     router_record: dict[str, Any],
     payload: dict[str, Any],
+    on_usage: UsageCallback | None = None,
 ) -> tuple[bool, str, Any]:
     """Route /v1/responses strictly through litellm.Router.aresponses.
 
@@ -297,20 +466,21 @@ async def run_responses(
     model = resolve_model_name(router_record, payload.get("model"))
     kwargs = dict(payload)
     kwargs["model"] = model
+    _apply_max_output_tokens(kwargs, _effective_max_output_tokens(router_record, model), "responses")
     stream = bool(kwargs.get("stream", False))
-    provider = (router_record.get("provider") or "openai").strip().lower()
-    if provider != "openai" or not _is_native_openai_host(router_record["base_url"]):
+    provider, base_url = _resolve_provider_and_base_for_model(router_record, model)
+    if provider != "openai" or not _is_native_openai_host(base_url):
         kwargs.setdefault("use_chat_completions_api", True)
     litellm_router = get_litellm_router(router_record)
     result = await litellm_router.aresponses(**kwargs)
     if stream:
-        return True, model, iter_responses_sse(result)  # type: ignore[arg-type]
+        return True, model, iter_responses_sse(result, on_usage=on_usage)  # type: ignore[arg-type]
     return False, model, to_serializable(result)
 
 
 def count_anthropic_tokens(router_record: dict[str, Any], payload: dict[str, Any]) -> int:
     model = resolve_model_name(router_record, payload.get("model"))
-    provider = (router_record.get("provider") or "openai").strip().lower()
+    provider, _ = _resolve_provider_and_base_for_model(router_record, model)
     litellm_model = _normalize_litellm_model(provider, model)
     messages: list[dict[str, Any]] = []
     system = payload.get("system")
