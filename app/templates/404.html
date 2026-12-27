@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  {% from '_seo.html' import seo as seo_tags %}{{ seo_tags(seo.title, seo.description, seo.canonical, seo.image_alt, False, 'website') }}
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="auth-body">
+{% from '_icons.html' import icon %}
+  <div class="auth-corner-grid auth-corner-top" aria-hidden="true"></div>
+  <div class="auth-corner-grid auth-corner-bottom" aria-hidden="true"></div>
+  <main class="auth-card docs-404">
+    <div class="auth-heading">
+      <span class="auth-logo">{{ icon('circle-help') }}</span>
+      <span class="eyebrow">ERROR 404</span>
+      <h1>Page not found</h1>
+      <p>The URL you requested does not exist on renderoute.xunez.app.</p>
+    </div>
+    <div class="admin-session-actions">
+      <a class="btn btn-light btn-full" href="/">Go to homepage {{ icon('arrow-right') }}</a>
+      <a class="btn btn-outline btn-full" href="/docs">Browse documentation</a>
+      <a class="btn btn-ghost btn-full" href="/docs/troubleshooting">Troubleshooting guide</a>
+    </div>
+  </main>
+  <footer class="auth-footer"><span>{{ icon('waypoints') }} renderoute</span><a href="/docs">Docs {{ icon('arrow-up-right') }}</a></footer>
+</body>
+</html>

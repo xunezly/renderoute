@@ -1,0 +1,24 @@
+{% macro seo(title, description, canonical, image_alt, index=true, og_type="website") -%}
+<title>{{ title }}</title>
+<meta name="description" content="{{ description }}" />
+<meta name="application-name" content="renderoute" />
+<meta name="robots" content="{{ 'index, follow, max-image-preview:large, max-snippet:-1' if index else 'noindex, nofollow' }}" />
+<link rel="canonical" href="{{ canonical }}" />
+<meta property="og:site_name" content="renderoute" />
+<meta property="og:type" content="{{ og_type }}" />
+<meta property="og:locale" content="en_US" />
+<meta property="og:title" content="{{ title }}" />
+<meta property="og:description" content="{{ description }}" />
+<meta property="og:url" content="{{ canonical }}" />
+<meta property="og:image" content="{{ site_url }}/static/renderoute-social.png" />
+<meta property="og:image:secure_url" content="{{ site_url }}/static/renderoute-social.png" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="{{ image_alt }}" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="{{ title }}" />
+<meta name="twitter:description" content="{{ description }}" />
+<meta name="twitter:image" content="{{ site_url }}/static/renderoute-social.png" />
+<meta name="twitter:image:alt" content="{{ image_alt }}" />
+{%- endmacro %}

@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0a0a0a" />
+  {% from '_seo.html' import seo %}
+  {{ seo(title, description, canonical, image_alt, index) }}
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="app-body">
+{% from '_icons.html' import icon, brand %}
+  <aside class="app-sidebar">
+    <div class="sidebar-top">
+      {{ brand('/dashboard') }}
+      <div class="workspace-switch"><span class="workspace-avatar">{{ icon('boxes') }}</span><div><strong>Your workspace</strong><span>Personal gateway</span></div><span class="workspace-plan">LIVE</span></div>
+    </div>
+    <nav class="sidebar-nav" aria-label="Dashboard navigation">
+      <span class="sidebar-label">WORKSPACE</span>
+      <a class="side-nav-link is-active" href="#overview">{{ icon('layout-dashboard') }}<span>Overview</span><span class="nav-active-dot"></span></a>
+      <a class="side-nav-link" href="#routers">{{ icon('waypoints') }}<span>Routers</span></a>
+      <a class="side-nav-link" href="#activity">{{ icon('activity') }}<span>Activity</span></a>
+      <span class="sidebar-label sidebar-label-spaced">GATEWAY</span>
+      <a class="side-nav-link" href="/healthz" target="_blank" rel="noopener">{{ icon('server') }}<span>API health</span>{{ icon('arrow-up-right', 'nav-trailing-icon') }}</a>
+      <a class="side-nav-link" href="/" target="_blank" rel="noopener">{{ icon('globe') }}<span>Public website</span>{{ icon('arrow-up-right', 'nav-trailing-icon') }}</a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="sidebar-engine"><span class="engine-icon">{{ icon('zap') }}</span><div><strong>Your private gateway</strong><span>Model routing, unified</span></div><span class="status-dot"></span></div>
+      <div class="sidebar-account"><span class="account-avatar">{% if current_user.photo_url %}<img id="user-photo" src="{{ current_user.photo_url }}" alt="" referrerpolicy="no-referrer" />{% else %}{{ icon('user-round') }}{% endif %}</span><div><strong id="admin-username-display">{{ current_user.display_name }}</strong><span id="current-user-email">{{ current_user.email }}</span></div><button id="btn-logout" class="icon-btn" type="button" title="Sign out" aria-label="Sign out">{{ icon('log-out') }}</button></div>
+    </div>
+  </aside>
+
+  <div class="app-frame">
+    <header class="topbar app-topbar">
+      <div class="app-topbar-inner">
+        <div class="mobile-brand">{{ brand('/dashboard') }}</div>
+        <div class="breadcrumb"><span>Workspace</span>{{ icon('chevron-right') }}<strong>Overview</strong></div>
+        <div class="topbar-actions"><span class="gateway-online"><span class="status-dot"></span> Gateway online</span><a class="icon-btn" href="/" target="_blank" rel="noopener" title="Open public site" aria-label="Open public site">{{ icon('arrow-up-right') }}</a></div>
+      </div>
+    </header>
+
+    <main class="dashboard-main" id="overview">
+      <section class="section-head">
+        <div><span class="eyebrow">YOUR AI INFRASTRUCTURE</span><h1>Model gateways<span class="heading-period">.</span></h1><p class="muted">Every provider. One endpoint. Zero friction.</p></div>
+        <div class="head-actions"><label class="search-control" for="router-search">{{ icon('search') }}<input id="router-search" type="search" placeholder="Search routers or models…" /></label><button id="btn-new-router" class="btn btn-light" type="button">{{ icon('plus') }} Create Router</button></div>
+      </section>
+
+      <section class="stats-grid" aria-label="Gateway summary">
+        <article class="stat-card"><div class="stat-top"><span class="stat-label">ACTIVE ROUTERS</span><span class="stat-icon">{{ icon('waypoints') }}</span></div><div class="stat-number-row"><strong class="stat-value" id="stat-active">0</strong><span class="stat-trend">{{ icon('check') }} Ready</span></div><span class="stat-meta" id="stat-total">0 total configured</span></article>
+        <article class="stat-card"><div class="stat-top"><span class="stat-label">CONFIGURED MODELS</span><span class="stat-icon purple">{{ icon('boxes') }}</span></div><div class="stat-number-row"><strong class="stat-value" id="stat-models">0</strong><span class="stat-trend neutral">Available to route</span></div><span class="stat-meta">Available through your gateway</span></article>
+        <article class="stat-card"><div class="stat-top"><span class="stat-label">ROUTED REQUESTS</span><span class="stat-icon blue">{{ icon('activity') }}</span></div><div class="stat-number-row"><strong class="stat-value" id="stat-requests">0</strong><span class="stat-trend neutral">All time</span></div><span class="stat-meta" id="stat-errors">0 errors</span></article>
+        <article class="stat-card api-stat-card"><div class="stat-top"><span class="stat-label">API COMPATIBILITY</span><span class="stat-icon amber">{{ icon('braces') }}</span></div><div class="stat-pills"><span class="mini-api-tag">Messages</span><span class="mini-api-tag">Chat</span><span class="mini-api-tag">Responses</span></div><span class="stat-meta">One key for OpenAI + Claude Code</span></article>
+      </section>
+
+      <section class="routers-section" id="routers">
+        <div class="subsection-head"><div><h2>Your routers</h2><p class="muted">Connect, test, and manage your model endpoints.</p></div><span id="router-count-label" class="section-label"></span></div>
+        <div class="router-quota"><div><span id="router-quota-label">0 of {{ router_limit }} router slots used</span><span id="router-slots-left">{{ router_limit }} available</span></div><div class="router-quota-track" aria-hidden="true"><span id="router-quota-meter"></span></div></div>
+        <div id="routers-container" class="routers-grid" aria-live="polite"></div>
+        <section id="empty-state" class="empty-state hidden">
+          <div class="empty-icon">{{ icon('waypoints') }}</div>
+          <span class="eyebrow">YOUR FIRST CONNECTION</span>
+          <h3>Let’s get your models talking.</h3>
+          <p class="muted">Connect a provider, fetch its models, and get one endpoint that works with both OpenAI SDKs and Claude Code.</p>
+          <button class="btn btn-light" id="btn-empty-create" type="button">{{ icon('plus') }} Create Your First Router</button>
+          <div class="empty-benefits"><span>{{ icon('check') }} OpenAI-compatible</span><span>{{ icon('check') }} Claude Code ready</span><span>{{ icon('check') }} Full streaming</span></div>
+        </section>
+      </section>
+
+      <section class="panel logs-panel" id="activity">
+        <div class="panel-head"><div><div class="panel-title-row"><span class="panel-title-icon">{{ icon('activity') }}</span><h2>Recent activity</h2></div><p class="muted">Live requests across your routers.</p></div><div class="panel-actions"><select id="log-router-filter" class="select-compact" aria-label="Filter logs by router"><option value="">All routers</option></select><button id="btn-refresh-logs" class="btn btn-outline btn-sm" type="button">{{ icon('refresh-cw') }}<span>Refresh</span></button><button id="btn-clear-logs" class="icon-btn" type="button" title="Clear activity" aria-label="Clear activity">{{ icon('trash-2') }}</button></div></div>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>TIME</th><th>ROUTER</th><th>ENDPOINT</th><th>MODEL</th><th>STATUS</th><th>LATENCY</th><th>TOKENS</th></tr></thead><tbody id="logs-tbody"><tr><td colspan="7" class="table-empty">No requests routed yet. Your gateway is ready.</td></tr></tbody></table></div>
+        <div class="logs-footer"><span><span class="status-dot"></span> Activity is recorded automatically</span><span id="stat-storage">Loading storage…</span></div>
+      </section>
+      <footer class="dashboard-footer"><span id="gateway-origin-label">Loading gateway…</span><span>{{ icon('zap') }} One private model gateway</span></footer>
+    </main>
+  </div>
+
+  <!-- Create / Edit Router Modal -->
+  <div id="router-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="router-modal-title">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <div>
+          <h3 id="router-modal-title">Create Router</h3>
+          <p class="muted">Configure upstream credentials, fetch available models, and generate one unified endpoint.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="router-modal" aria-label="Close">{{ icon('x') }}</button>
+      </div>
+
+      <form id="router-form" class="modal-body form-stack">
+        <input type="hidden" id="router-edit-id" value="" />
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="r-name">Router Name</label>
+            <input id="r-name" type="text" placeholder="e.g. OpenAI Main" required />
+          </div>
+          <div class="field">
+            <label for="r-provider">Upstream API format</label>
+            <select id="r-provider">
+              <option value="openai">OpenAI / OpenAI-Compatible (default)</option>
+              <option value="anthropic">Anthropic (native Claude API)</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="gemini">Google Gemini (OpenAI-compat or native)</option>
+              <option value="groq">Groq</option>
+              <option value="mistral">Mistral</option>
+              <option value="xai">xAI (Grok)</option>
+              <option value="together_ai">Together AI</option>
+              <option value="fireworks_ai">Fireworks AI</option>
+              <option value="ollama">Ollama / Local</option>
+              <option value="custom_openai">Custom OpenAI-Compatible</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="r-base-url">Base URL</label>
+            <input id="r-base-url" type="url" placeholder="https://api.openai.com/v1" required />
+            <span class="hint">Include <code>/v1</code> if required by your provider.</span>
+          </div>
+          <div class="field">
+            <label for="r-api-key">API Key</label>
+            <input id="r-api-key" type="password" placeholder="sk-..." autocomplete="off" />
+            <span class="hint" id="r-api-key-hint">Saved to your account's database for upstream requests.</span>
+          </div>
+        </div>
+
+        <!-- Models Section -->
+        <div class="models-box">
+          <div class="models-box-head">
+            <div>
+              <h4>Models</h4>
+              <p class="muted">Fetch from the upstream API or add/remove model IDs manually.</p>
+            </div>
+            <button id="btn-fetch-models" class="btn btn-outline" type="button">
+              {{ icon('refresh-cw') }} Fetch Model
+            </button>
+          </div>
+
+          <div id="fetch-status" class="alert hidden"></div>
+
+          <!-- Manual add row -->
+          <div class="add-model-row">
+            <input id="manual-model-input" type="text" placeholder="Add a model ID manually (e.g. gpt-4o, claude-sonnet-4-20250514)" />
+            <button id="btn-add-manual-model" class="btn btn-outline" type="button">{{ icon('plus') }} Add</button>
+          </div>
+
+          <!-- Selected Models -->
+          <div class="selected-models-wrap">
+            <div class="subhead-row">
+              <span class="label-small">Selected models (<span id="selected-count">0</span>) — click star to set default</span>
+              <button id="btn-clear-selected" class="link-btn" type="button">Remove all</button>
+            </div>
+            <div id="selected-models-list" class="chips-wrap">
+              <span class="muted small">No models added yet. Click "Fetch Model" or add one above.</span>
+            </div>
+          </div>
+
+          <!-- Fetched Models Picker -->
+          <div id="fetched-models-panel" class="fetched-panel hidden">
+            <div class="fetched-head">
+              <input id="fetched-search" type="search" placeholder="Filter fetched models..." />
+              <div class="fetched-actions">
+                <span class="muted small" id="fetched-count">0 found</span>
+                <button id="btn-add-all-fetched" class="link-btn" type="button">Add visible</button>
+              </div>
+            </div>
+            <div id="fetched-models-list" class="fetched-list"></div>
+          </div>
+        </div>
+
+        <div id="router-form-error" class="alert alert-error hidden" role="alert"></div>
+
+        <div class="modal-foot">
+          <button class="btn btn-ghost" type="button" data-close-modal="router-modal">Cancel</button>
+          <button id="btn-save-router" class="btn btn-light" type="submit">Create</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Connect / Snippets Modal -->
+  <div id="connect-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="connect-modal-title">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <div>
+          <h3 id="connect-modal-title">Router Ready</h3>
+          <p class="muted" id="connect-modal-sub">Use this single Base URL and API Key across Claude Code, OpenAI Chat, and OpenAI Responses APIs.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="connect-modal" aria-label="Close">{{ icon('x') }}</button>
+      </div>
+
+      <div class="modal-body form-stack">
+        <div class="cred-grid">
+          <div class="cred-box">
+            <span class="label-small">Base URL (Claude Code &amp; Root)</span>
+            <div class="copy-row">
+              <code id="conn-base-url"></code>
+              <button class="btn btn-ghost btn-sm" type="button" data-copy-target="conn-base-url">Copy</button>
+            </div>
+          </div>
+          <div class="cred-box">
+            <span class="label-small">OpenAI Base URL (with /v1)</span>
+            <div class="copy-row">
+              <code id="conn-openai-url"></code>
+              <button class="btn btn-ghost btn-sm" type="button" data-copy-target="conn-openai-url">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="cred-box">
+          <span class="label-small">Router API Key</span>
+          <div class="copy-row">
+            <code id="conn-api-key"></code>
+            <button class="btn btn-ghost btn-sm" type="button" data-copy-target="conn-api-key">Copy</button>
+          </div>
+        </div>
+
+        <div class="cred-box">
+          <div class="subhead-row">
+            <span class="label-small">Snippet model</span>
+            <select id="conn-model-select" class="select-compact"></select>
+          </div>
+          <div class="tabs" role="tablist">
+            <button class="tab active" type="button" data-snippet-tab="claude-bash">Claude Code (bash)</button>
+            <button class="tab" type="button" data-snippet-tab="claude-ps">Claude Code (PowerShell)</button>
+            <button class="tab" type="button" data-snippet-tab="openai-chat">OpenAI Chat</button>
+            <button class="tab" type="button" data-snippet-tab="openai-responses">OpenAI Responses</button>
+            <button class="tab" type="button" data-snippet-tab="anthropic-curl">Anthropic /v1/messages</button>
+          </div>
+          <div class="code-panel">
+            <pre><code id="conn-snippet-code"></code></pre>
+            <button class="btn btn-secondary btn-sm copy-float" type="button" data-copy-target="conn-snippet-code">Copy</button>
+          </div>
+        </div>
+
+        <div class="info-note">
+          <strong>Unified API routing:</strong> Tool calling, streaming, system prompts, and schema translation between Anthropic <code>/v1/messages</code>, OpenAI <code>/v1/chat/completions</code>, and <code>/v1/responses</code> are handled by your gateway.
+          Scoped router URL: <code id="conn-scoped-url"></code>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button id="btn-test-from-connect" class="btn btn-outline" type="button">Test Router</button>
+        <button class="btn btn-light" type="button" data-close-modal="connect-modal">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Playground / Test Modal -->
+  <div id="test-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="test-modal-title">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <div>
+          <h3 id="test-modal-title">Test Router</h3>
+          <p class="muted" id="test-modal-sub">Send a live request using your router's API key.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="test-modal" aria-label="Close">{{ icon('x') }}</button>
+      </div>
+      <div class="modal-body form-stack">
+        <div class="grid-2">
+          <div class="field">
+            <label for="test-format">Endpoint Format</label>
+            <select id="test-format">
+              <option value="anthropic">Claude / Anthropic Messages (/v1/messages)</option>
+              <option value="openai_chat">OpenAI Chat Completions (/v1/chat/completions)</option>
+              <option value="openai_responses">OpenAI Responses (/v1/responses)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="test-model">Model</label>
+            <select id="test-model"></select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="test-prompt">Prompt</label>
+          <textarea id="test-prompt" rows="3" placeholder="Say hello and confirm which model you are.">Say hello in one short sentence and confirm you are working through renderoute.</textarea>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="test-include-tool" type="checkbox" />
+          <span>Include a sample <code>get_weather</code> tool definition (to verify tool-calling compatibility)</span>
+        </label>
+
+        <div class="modal-inline-actions">
+          <button id="btn-run-test" class="btn btn-light" type="button">Send Test Request</button>
+          <span id="test-meta" class="muted small"></span>
+        </div>
+
+        <div id="test-result-wrap" class="hidden">
+          <div class="subhead-row">
+            <span class="label-small">Response JSON</span>
+            <span id="test-status-pill" class="pill"></span>
+          </div>
+          <div class="code-panel">
+            <pre><code id="test-result-code"></code></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script id="firebase-config" type="application/json">{{ firebase_config | tojson }}</script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

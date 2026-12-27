@@ -1,0 +1,111 @@
+<article class="docs-article">
+<span class="eyebrow">CLAUDE CODE · OPENAI-COMPATIBLE PROVIDERS</span>
+<h1>How to use a Codex-compatible API with Claude Code</h1>
+<p class="docs-lead">Configure RendeRoute as a Claude Code custom API endpoint for an OpenAI-compatible provider. You will create a private model router, connect its URL and generated key to Claude Code, and test both text and tool requests.</p>
+<div class="docs-notice docs-notice-neutral">{{ icon('circle-help') }}<div><strong>Important compatibility note</strong><p>Anthropic does not officially support running non-Claude models in Claude Code. RendeRoute provides an independent protocol gateway; it is not an Anthropic product, and your upstream provider must support the models, tool calls, and streaming behavior you need.</p></div></div>
+
+<h2 id="prerequisites">Prerequisites</h2>
+<ul>
+<li>A Google account to sign in to your private <a href="/dashboard">RendeRoute dashboard</a>.</li>
+<li>An upstream provider account, API key, and base URL. The provider must support <code>/v1/chat/completions</code> for the OpenAI-compatible setup described here.</li>
+<li>A model on that provider that supports your intended requests. For file-editing workflows, choose a model with reliable tool calling.</li>
+<li>Claude Code installed on your development machine if you want to run the interactive CLI test.</li>
+</ul>
+<p>RendeRoute does not provide model inference or upstream API credits. Your configured model provider handles those requests.</p>
+
+<h2 id="configure-router">1. Create your model router</h2>
+<ol class="docs-steps">
+<li><strong>Sign in with Google.</strong> A new user account is created automatically on your first sign-in. No user email/password registration is required.</li>
+<li>Select <strong>Create Router</strong>. Give it a recognizable name, choose <strong>OpenAI / OpenAI-Compatible</strong>, and enter the upstream base URL and API key. Include <code>/v1</code> if your provider requires it.</li>
+<li>Select <strong>Fetch Model</strong>. This asks your provider for its available model IDs. Choose the models you want to expose, or add an ID manually.</li>
+<li>Choose a default model with the star control, then select <strong>Create</strong>.</li>
+<li>Copy the generated <strong>Base URL</strong> and <strong>Router API key</strong>. The router key starts with <code>ro-</code> and is different from your upstream provider key.</li>
+</ol>
+<p>Each Google user can have up to five routers. Deleting a router frees a slot. Use <strong>Test</strong> on its dashboard card to check the connection before configuring your development tool.</p>
+<div class="docs-notice">{{ icon('key-round') }}<div><strong>Keep the two credentials distinct.</strong><p>Your upstream key stays in your configured database for provider requests. Claude Code receives the generated router key, which you can rotate without changing your upstream credential.</p></div></div>
+
+<h2 id="connect-claude-code">2. Configure Claude Code</h2>
+<p>The hosted gateway for this site is <code>https://renderoute.xunez.app</code>. If you self-host a separate instance, use that instance's public HTTPS URL instead. The following commands prompt for the key and model so you do not have to hard-code a private key into a project file.</p>
+<h3>Windows PowerShell</h3>
+<div class="docs-code-block"><button type="button" data-copy="claude-powershell">Copy</button><pre id="claude-powershell"><code>$env:ANTHROPIC_BASE_URL = "https://renderoute.xunez.app"
+$secureKey = Read-Host "Router API key" -AsSecureString
+$env:ANTHROPIC_AUTH_TOKEN = [System.Net.NetworkCredential]::new('', $secureKey).Password
+$env:ANTHROPIC_MODEL = Read-Host "Model ID configured in your router"
+claude</code></pre></div>
+<h3>Bash on macOS or Linux</h3>
+<div class="docs-code-block"><button type="button" data-copy="claude-bash">Copy</button><pre id="claude-bash"><code>export ANTHROPIC_BASE_URL="https://renderoute.xunez.app"
+read -rsp "Router API key: " ANTHROPIC_AUTH_TOKEN; echo
+export ANTHROPIC_AUTH_TOKEN
+read -rp "Model ID configured in your router: " ANTHROPIC_MODEL
+export ANTHROPIC_MODEL
+claude</code></pre></div>
+<p>These environment variables apply to the current terminal session. Configure them through your normal local secret-management workflow for future sessions; do not commit the router key to your project.</p>
+<p>If Claude Code requests a small or fast model that is not in your allowlist, set <code>ANTHROPIC_SMALL_FAST_MODEL</code> to another model ID you configured in the same router. Every referenced model must be one of the router's selected models.</p>
+
+<h2 id="test-request">3. Test the Messages API request</h2>
+<p>Before opening an interactive coding session, test the same endpoint Claude Code uses. The commands below also confirm that your URL, router key, and model ID work together.</p>
+<h3>Windows PowerShell</h3>
+<div class="docs-code-block"><button type="button" data-copy="test-powershell">Copy</button><pre id="test-powershell"><code>$body = @{
+  model = $env:ANTHROPIC_MODEL
+  max_tokens = 64
+  messages = @(@{ role = "user"; content = "Reply with exactly: Route OK." })
+} | ConvertTo-Json -Depth 6 -Compress
+
+curl.exe "$env:ANTHROPIC_BASE_URL/v1/messages" `
+  -H "x-api-key: $env:ANTHROPIC_AUTH_TOKEN" `
+  -H "anthropic-version: 2023-06-01" `
+  -H "content-type: application/json" `
+  -d $body</code></pre></div>
+<h3>Bash</h3>
+<div class="docs-code-block"><button type="button" data-copy="test-bash">Copy</button><pre id="test-bash"><code>curl -sS "$ANTHROPIC_BASE_URL/v1/messages" \
+  -H "x-api-key: $ANTHROPIC_AUTH_TOKEN" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d "{\"model\":\"$ANTHROPIC_MODEL\",\"max_tokens\":64,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly: Route OK.\"}]}"</code></pre></div>
+<p>A successful response is an Anthropic-style message with <code>"type":"message"</code>, a <code>role</code> of <code>assistant</code>, and text in its <code>content</code> blocks. Your model's exact text and token usage may differ. If it returns an error instead, follow the <a href="/docs/troubleshooting">proxy troubleshooting guide</a>.</p>
+
+<h2 id="file-tool-test">4. Test a file-editing tool request</h2>
+<p>There are two useful checks. First, run the project's reproducible provider test to verify API translation without sending anything to a paid provider:</p>
+<div class="docs-code-block"><button type="button" data-copy="mock-test">Copy</button><pre id="mock-test"><code>python tests/verify_docs.py</code></pre></div>
+<p>The following output is from the included test on <time datetime="{{ last_reviewed }}">27 December 2026</time>, using <strong>renderoute 1.0.0</strong>, <strong>Python 3.12.16</strong>, and a mock OpenAI-compatible provider:</p>
+<div class="docs-code-block docs-output"><pre><code>GET /v1/models -> 200
+POST /v1/messages (text) -> 200
+Assistant text: Route OK.
+POST /v1/messages (file tool) -> 200
+Tool request: write_file(path=hello.py)
+POST /v1/responses -> 200
+Streaming messages -> verified
+PASS: Mock provider request flow, tools, Responses API, and streaming verified.</code></pre></div>
+<p>The mock provider sends a <code>write_file</code> request for <code>hello.py</code>, so this verifies tool-call conversion — it does not prove interactive Claude Code compatibility or edit a real file. For that separate check, create a disposable directory and ask Claude Code for a small, reviewable edit:</p>
+<div class="docs-code-block"><button type="button" data-copy="live-tool-test">Copy</button><pre id="live-tool-test"><code>mkdir claude-code-router-test
+cd claude-code-router-test
+claude "Create hello.txt containing one line: Route OK. Do not modify any other file."</code></pre></div>
+<p>Review the tool name, path, and proposed change. Only approve it if it matches your request, then inspect <code>hello.txt</code>. Tool availability, parameter quality, and file-edit success depend on the selected model and the upstream provider.</p>
+
+<details class="docs-details"><summary>Run a local RendeRoute instance for development</summary>
+<div>
+<p>From your source checkout with Python 3.12 installed, create a virtual environment and install the pinned requirements. Open the project root first.</p>
+<div class="docs-code-block"><button type="button" data-copy="local-install">Copy</button><pre id="local-install"><code>python -m venv .venv
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# Or, macOS/Linux:
+source .venv/bin/activate
+
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000</code></pre></div>
+<p>Open <code>http://localhost:8000</code>. Keep local SQLite data persistent with the project's <code>data/</code> directory. On Render, use persistent disk storage or a PostgreSQL <code>DATABASE_URL</code> rather than relying on the ephemeral free-service filesystem.</p>
+<p>For a different deployment domain, configure your Firebase project and Google sign-in authorized domains, then set <code>SITE_URL</code> and <code>RENDER_EXTERNAL_URL</code>. Review the README for deployment and credential settings.</p>
+</div></details>
+
+<h2 id="security-notes">Credential and session notes</h2>
+<ul>
+<li>Use HTTPS for hosted gateway URLs. Do not publish router keys, upstream API keys, session cookies, or real API responses containing secrets.</li>
+<li>Upstream keys are stored in your configured SQLite/PostgreSQL database for making provider calls. Restrict database access and configure persistent storage.</li>
+<li>Google sign-in establishes a separate HTTP-only application session. Users do not sign in to Claude Code with their Google password.</li>
+<li>A router key only authenticates against its own router. Rotating it invalidates the previous key, so update clients after rotation.</li>
+<li>Review model-generated tool calls and edits before approving them, especially in directories containing sensitive files.</li>
+</ul>
+<p>See <a href="/docs/responses-to-messages">API compatibility and known limits</a> for information about Responses-only providers, scoped routes, streaming, and token counting.</p>
+<p class="docs-updated">Setup commands and mock output last checked on <time datetime="{{ last_reviewed }}">27 December 2026</time>. Live provider performance and interactive Claude Code behavior are not claimed by the mock test.</p>
+<nav class="docs-next"><span>Next reference</span><a href="/docs/responses-to-messages">Check Responses API and Anthropic Messages compatibility {{ icon('arrow-right') }}</a></nav>
+</article>

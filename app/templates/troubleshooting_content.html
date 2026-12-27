@@ -1,0 +1,59 @@
+<article class="docs-article">
+<span class="eyebrow">TROUBLESHOOTING · ERROR REFERENCE</span>
+<h1>Claude Code proxy not working? Common fixes</h1>
+<p class="docs-lead">Use this guide to diagnose HTTP errors, missing models, tool-call failures, and connection timeouts when routing Claude Code or OpenAI-compatible SDKs through RendeRoute.</p>
+
+<h2 id="err-401">401 Unauthorized or authentication error</h2>
+<ul>
+  <li><strong>Check which key you passed:</strong> Use the generated router key starting with <code>ro-</code>, not your upstream provider key (such as <code>sk-...</code>).</li>
+  <li><strong>Check the header name:</strong> RendeRoute accepts <code>Authorization: Bearer ro-...</code>, <code>x-api-key: ro-...</code>, or <code>anthropic-auth-token: ro-...</code>.</li>
+  <li><strong>Check if the key was rotated:</strong> Rotating a key in the dashboard immediately invalidates the old key. Update <code>ANTHROPIC_AUTH_TOKEN</code> or your SDK client config.</li>
+  <li><strong>Confirm the upstream key works:</strong> If the error message comes from your provider (for example, invalid upstream credentials), update the API key in the router editor and click <strong>Test</strong>.</li>
+</ul>
+
+<h2 id="err-403">403 Forbidden</h2>
+<ul>
+  <li><strong>Router is paused:</strong> Resume the router from the dashboard card.</li>
+  <li><strong>Scoped URL mismatch:</strong> If using <code>/r/&lt;router-slug&gt;/v1/...</code>, verify the API key belongs to that exact router slug.</li>
+  <li><strong>5-router workspace limit:</strong> Each Google account can store up to five routers. Delete an unused router before creating a new one.</li>
+</ul>
+
+<h2 id="err-404">404 Not Found</h2>
+<ul>
+  <li><strong>Wrong base URL in Claude Code:</strong> Set <code>ANTHROPIC_BASE_URL</code> to <code>https://renderoute.xunez.app</code> <em>without</em> a trailing <code>/v1</code>. Claude Code appends <code>/v1/messages</code> automatically.</li>
+  <li><strong>Wrong base URL in OpenAI SDKs:</strong> Set <code>base_url</code> to <code>https://renderoute.xunez.app/v1</code> (with <code>/v1</code>).</li>
+  <li><strong>Upstream path mismatch:</strong> When configuring a router, include <code>/v1</code> on the upstream base URL if your provider requires it (for example, <code>https://api.openai.com/v1</code>).</li>
+</ul>
+
+<h2 id="model-not-found">Model not found or disallowed (400)</h2>
+<p>RendeRoute only allows requests for model IDs explicitly selected on the router. If Claude Code requests a different default or small/fast model:</p>
+<div class="docs-code-block"><button type="button" data-copy="fix-model-env">Copy</button><pre id="fix-model-env"><code>export ANTHROPIC_MODEL="your-selected-model"
+export ANTHROPIC_SMALL_FAST_MODEL="your-selected-model"</code></pre></div>
+<p>You can also edit the router in your dashboard, click <strong>Fetch Model</strong> (or add the exact ID manually), and save.</p>
+
+<h2 id="tool-errors">Tool call errors or missing edits</h2>
+<ul>
+  <li>Verify the upstream model actually supports function/tool calling.</li>
+  <li>Use the dashboard <strong>Test</strong> modal with <strong>Include a sample <code>get_weather</code> tool definition</strong> checked to verify tool translation end-to-end.</li>
+  <li>Run <code>python tests/verify_docs.py</code> locally to confirm your deployment handles Anthropic <code>tool_use</code> conversion properly.</li>
+</ul>
+
+<h2 id="rate-timeout">Rate limits, token limits, and timeouts (429 / 504)</h2>
+<ul>
+  <li><strong>429 Rate limit:</strong> Passed through from your upstream provider account. Wait, switch models, or check your provider quota.</li>
+  <li><strong>Token / context limit errors:</strong> Reduce prompt size, clear long CLI sessions, or select an upstream model with a larger context window.</li>
+  <li><strong>504 Upstream timeout:</strong> Large responses or cold upstream deployments can exceed request timeouts. Test with a short prompt first and inspect <strong>Recent activity</strong> in the dashboard for latency and error details.</li>
+</ul>
+
+<h2 id="persistence">Routers disappeared after a Render redeploy</h2>
+<p>On Render's free web service tier, local SQLite storage is ephemeral and resets on redeploy. Attach a persistent Render Disk (<code>DATA_DIR=/data</code>) on a paid instance, or configure a PostgreSQL <code>DATABASE_URL</code> with <code>psycopg[binary]</code> added to <code>requirements.txt</code>.</p>
+
+<h2 id="quick-check">Quick diagnostic command</h2>
+<p>Verify the gateway is reachable and accepting your router key:</p>
+<div class="docs-code-block"><button type="button" data-copy="diag-curl">Copy</button><pre id="diag-curl"><code>curl -sS https://renderoute.xunez.app/healthz
+curl -sS https://renderoute.xunez.app/v1/models -H "Authorization: Bearer $ANTHROPIC_AUTH_TOKEN"</code></pre></div>
+<p>The health endpoint should return <code>{"status":"ok","app":"renderoute"}</code>, and <code>/v1/models</code> should list the exact model IDs enabled on your router.</p>
+
+<p class="docs-updated">Troubleshooting steps last reviewed on <time datetime="{{ last_reviewed }}">27 December 2026</time>.</p>
+<nav class="docs-next"><span>Back to setup</span><a href="/docs/claude-code">Use an OpenAI-compatible API with Claude Code {{ icon('arrow-right') }}</a></nav>
+</article>

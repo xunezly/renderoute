@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <meta name="csrf-token" content="{{ csrf_token }}" />
+  {% from '_seo.html' import seo as seo_tags %}
+  {{ seo_tags(title, description, canonical, image_alt, index) }}
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="docs-body">
+{% from '_icons.html' import icon, brand %}
+  <header class="docs-topbar">
+    <div class="docs-header-inner">
+      {{ brand('/admin') }}
+      <span class="docs-divider">/</span>
+      <span class="docs-current">Admin Security Console</span>
+      <nav class="docs-header-links" aria-label="Admin navigation">
+        <span class="pill pill-green"><span class="status-dot"></span> Isolated session</span>
+        <a href="/">Public site</a>
+        <button id="admin-logout" class="btn btn-outline btn-sm" type="button">{{ icon('log-out') }} Sign out</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="admin-console-main">
+    <section class="admin-console-head">
+      <div>
+        <span class="eyebrow">ADMINISTRATOR PANEL</span>
+        <h1>Platform overview<span class="heading-period">.</span></h1>
+        <p class="muted">Signed in as <strong id="admin-email-label">{{ admin_email }}</strong>. User API keys and upstream credentials are never exposed here.</p>
+      </div>
+      <div class="admin-head-actions">
+        <button id="btn-refresh-overview" class="btn btn-outline btn-sm" type="button">{{ icon('refresh-cw') }} Refresh</button>
+      </div>
+    </section>
+
+    <section class="stats-grid admin-stats-grid" aria-label="Platform metrics">
+      <article class="stat-card">
+        <div class="stat-top"><span class="stat-label">TOTAL SIGNED-UP USERS</span><span class="stat-icon purple">{{ icon('user-round') }}</span></div>
+        <div class="stat-number-row"><strong class="stat-value" id="adm-total-users">0</strong><span class="stat-trend">{{ icon('check') }} <span id="adm-active-users">0 active</span></span></div>
+        <span class="stat-meta">Google-authenticated accounts</span>
+      </article>
+      <article class="stat-card">
+        <div class="stat-top"><span class="stat-label">TOTAL ROUTERS</span><span class="stat-icon">{{ icon('waypoints') }}</span></div>
+        <div class="stat-number-row"><strong class="stat-value" id="adm-total-routers">0</strong><span class="stat-trend neutral" id="adm-active-routers">0 active</span></div>
+        <span class="stat-meta">Across all signed-up accounts</span>
+      </article>
+      <article class="stat-card">
+        <div class="stat-top"><span class="stat-label">ROUTED REQUESTS</span><span class="stat-icon blue">{{ icon('activity') }}</span></div>
+        <div class="stat-number-row"><strong class="stat-value" id="adm-total-requests">0</strong><span class="stat-trend neutral" id="adm-total-errors">0 errors</span></div>
+        <span class="stat-meta">All-time gateway traffic</span>
+      </article>
+      <article class="stat-card">
+        <div class="stat-top"><span class="stat-label">SESSION SECURITY</span><span class="stat-icon amber">{{ icon('shield-check') }}</span></div>
+        <div class="stat-pills">
+          <span class="mini-api-tag">CSRF</span>
+          <span class="mini-api-tag">CSP</span>
+          <span class="mini-api-tag">Rate limit</span>
+        </div>
+        <span class="stat-meta" id="adm-storage-label">Loading storage...</span>
+      </article>
+    </section>
+
+    <section class="admin-grid">
+      <!-- Change Admin Credentials -->
+      <article class="panel admin-panel-card">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title-row"><span class="panel-title-icon">{{ icon('key-round') }}</span><h2>Admin credentials</h2></div>
+            <p class="muted">Changing your password immediately invalidates all other admin sessions.</p>
+          </div>
+        </div>
+        <form id="admin-credentials-form" class="admin-card-body form-stack" autocomplete="off">
+          <div class="field">
+            <label for="adm-email-input">Admin email</label>
+            <input id="adm-email-input" type="email" value="{{ admin_email }}" required autocomplete="username" />
+          </div>
+          <div class="field">
+            <label for="adm-current-password">Current password</label>
+            <input id="adm-current-password" type="password" placeholder="Enter your current password" required autocomplete="current-password" />
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="adm-new-password">New password</label>
+              <input id="adm-new-password" type="password" placeholder="Min. 10 characters" minlength="10" autocomplete="new-password" />
+            </div>
+            <div class="field">
+              <label for="adm-confirm-password">Confirm new password</label>
+              <input id="adm-confirm-password" type="password" placeholder="Repeat new password" minlength="10" autocomplete="new-password" />
+            </div>
+          </div>
+          <div id="adm-cred-feedback" class="alert hidden" role="status"></div>
+          <div class="admin-form-actions">
+            <button id="adm-cred-submit" class="btn btn-light" type="submit">Update credentials</button>
+          </div>
+        </form>
+      </article>
+
+      <!-- Session Security -->
+      <article class="panel admin-panel-card">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title-row"><span class="panel-title-icon">{{ icon('shield-check') }}</span><h2>Session controls</h2></div>
+            <p class="muted">Active protections enforced on every administrator request.</p>
+          </div>
+        </div>
+        <div class="admin-card-body form-stack">
+          <ul class="admin-security-list">
+            <li>{{ icon('check') }}<span>Separate <code>SameSite=Strict</code>, <code>HttpOnly</code> admin cookie (12h expiry)</span></li>
+            <li>{{ icon('check') }}<span>Per-session CSRF token &amp; same-origin check on all changes</span></li>
+            <li>{{ icon('check') }}<span>Brute-force rate limiting (5 failures / 15 min per IP &amp; email)</span></li>
+            <li>{{ icon('check') }}<span>Strict CSP (<code>script-src 'self'</code>), <code>no-store</code>, and <code>X-Frame-Options: DENY</code></span></li>
+            <li>{{ icon('check') }}<span>PBKDF2-SHA256 (200k rounds) with timing-safe verification</span></li>
+          </ul>
+          <div id="adm-session-feedback" class="alert hidden" role="status"></div>
+          <div class="admin-form-actions">
+            <button id="btn-revoke-sessions" class="btn btn-outline" type="button">{{ icon('lock-keyhole') }} Revoke all other sessions</button>
+          </div>
+          <p class="hint" id="adm-storage-hint"></p>
+        </div>
+      </article>
+    </section>
+
+    <!-- Signed-up Users Table -->
+    <section class="panel admin-table-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title-row"><span class="panel-title-icon">{{ icon('user-round') }}</span><h2>Signed-up users</h2></div>
+          <p class="muted">Most recent accounts (up to 50). Router keys and upstream API keys stay hidden and isolated.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>USER</th>
+              <th>EMAIL</th>
+              <th>ROUTERS</th>
+              <th>SIGNED UP</th>
+              <th>LAST SIGN-IN</th>
+              <th>STATUS</th>
+            </tr>
+          </thead>
+          <tbody id="adm-users-tbody">
+            <tr><td colspan="6" class="table-empty">Loading users...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Security Audit Log -->
+    <section class="panel admin-table-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title-row"><span class="panel-title-icon">{{ icon('activity') }}</span><h2>Security audit log</h2></div>
+          <p class="muted">Recent administrator sign-ins, failed attempts, password changes, and session revocations.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>TIME</th>
+              <th>EVENT</th>
+              <th>DETAIL</th>
+              <th>IP</th>
+              <th>RESULT</th>
+            </tr>
+          </thead>
+          <tbody id="adm-audit-tbody">
+            <tr><td colspan="5" class="table-empty">No audit events recorded yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="docs-footer">
+    <span>renderoute protected administrator console</span>
+    <div><a href="/">Public website</a><a href="/docs">Documentation</a></div>
+  </footer>
+  <script src="/static/admin.js"></script>
+</body>
+</html>

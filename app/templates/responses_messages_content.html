@@ -1,0 +1,82 @@
+<article class="docs-article">
+<span class="eyebrow">API COMPATIBILITY · PROTOCOL MATRIX</span>
+<h1>Responses API and Anthropic Messages compatibility</h1>
+<p class="docs-lead">RendeRoute accepts requests in Anthropic Messages, OpenAI Chat Completions, and OpenAI Responses formats through one base URL and router key. This page documents which paths are translated, which require upstream support, and where limits apply.</p>
+
+<div class="docs-notice">{{ icon('shield-check') }}<div><strong>Use Chat Completions for OpenAI-compatible Claude Code routes.</strong><p>When a router uses an OpenAI-compatible upstream provider, Anthropic <code>/v1/messages</code> requests are translated to <code>/v1/chat/completions</code>. A Responses-only upstream is not guaranteed to work on the Claude Code path.</p></div></div>
+
+<h2 id="endpoint-matrix">Supported client-facing endpoints</h2>
+<div class="docs-table-wrap">
+  <table class="docs-table">
+    <thead>
+      <tr>
+        <th>Endpoint</th>
+        <th>Format</th>
+        <th>Auth headers</th>
+        <th>Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>POST /v1/messages</code></td>
+        <td>Anthropic Messages</td>
+        <td><code>x-api-key</code>, <code>Bearer</code>, or <code>anthropic-auth-token</code></td>
+        <td>Used by Claude Code and Anthropic SDK clients. Supports text, tool calls, and SSE streaming.</td>
+      </tr>
+      <tr>
+        <td><code>POST /v1/messages/count_tokens</code></td>
+        <td>Anthropic token count</td>
+        <td><code>x-api-key</code>, <code>Bearer</code>, or <code>anthropic-auth-token</code></td>
+        <td>Returns <code>{"input_tokens": N}</code> for the configured model.</td>
+      </tr>
+      <tr>
+        <td><code>POST /v1/chat/completions</code></td>
+        <td>OpenAI Chat Completions</td>
+        <td><code>Authorization: Bearer</code> or <code>x-api-key</code></td>
+        <td>Standard OpenAI chat endpoint with streaming (<code>data: [DONE]</code>) and tool definitions.</td>
+      </tr>
+      <tr>
+        <td><code>POST /v1/responses</code></td>
+        <td>OpenAI Responses API</td>
+        <td><code>Authorization: Bearer</code> or <code>x-api-key</code></td>
+        <td>Uses native <code>/v1/responses</code> on <code>api.openai.com</code>; bridges through Chat Completions on other OpenAI-compatible hosts.</td>
+      </tr>
+      <tr>
+        <td><code>GET /v1/models</code></td>
+        <td>OpenAI model list</td>
+        <td><code>Authorization: Bearer</code> or <code>x-api-key</code></td>
+        <td>Lists only the model IDs enabled on the router matching your API key.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h2 id="translation-behavior">How translation works</h2>
+<ul>
+  <li><strong>Anthropic Messages to Chat Completions:</strong> On OpenAI-compatible providers, incoming <code>system</code> prompts, <code>messages</code>, <code>tools</code>, and streaming flags are converted to Chat Completions requests, and responses (including <code>tool_use</code> blocks and <code>stop_reason: "tool_use"</code>) are converted back to Anthropic format.</li>
+  <li><strong>Responses API to Chat Completions:</strong> For custom OpenAI-compatible base URLs outside <code>api.openai.com</code>, <code>POST /v1/responses</code> translates requests through Chat Completions and returns Responses-shaped JSON or SSE events.</li>
+  <li><strong>Native Anthropic upstreams:</strong> Select <strong>Anthropic (native Claude API)</strong> in your router configuration to forward Messages requests natively.</li>
+  <li><strong>Unsupported parameters:</strong> Provider-specific parameters not supported by the chosen upstream are dropped rather than failing valid requests whenever possible.</li>
+</ul>
+
+<h2 id="scoped-routes">Root URL vs. scoped router URL</h2>
+<p>Every router has a unique <code>ro-...</code> API key, so you can normally point all clients at the root base URL (<code>https://renderoute.xunez.app</code>). If you prefer explicit per-router URLs in team configs or logs, scoped routes are also available:</p>
+<div class="docs-code-block"><button type="button" data-copy="scoped-routes-example">Copy</button><pre id="scoped-routes-example"><code>https://renderoute.xunez.app/r/&lt;router-slug&gt;/v1/messages
+https://renderoute.xunez.app/r/&lt;router-slug&gt;/v1/messages/count_tokens
+https://renderoute.xunez.app/r/&lt;router-slug&gt;/v1/chat/completions
+https://renderoute.xunez.app/r/&lt;router-slug&gt;/v1/responses
+https://renderoute.xunez.app/r/&lt;router-slug&gt;/v1/models</code></pre></div>
+<p>A router key must match the slug in the path; otherwise the gateway returns <code>403</code>.</p>
+
+<h2 id="known-limits">Known limits</h2>
+<ul>
+  <li><strong>Responses-only upstreams:</strong> If a provider only implements <code>/v1/responses</code> and does not expose <code>/v1/chat/completions</code>, Anthropic <code>/v1/messages</code> requests are not guaranteed to succeed.</li>
+  <li><strong>Tool calling quality:</strong> Protocol conversion preserves function schemas and tool arguments, but whether a model chooses the right tool depends on the upstream model itself.</li>
+  <li><strong>Model allowlist enforcement:</strong> Requests referencing a model ID not selected in the router configuration are rejected with HTTP <code>400</code>.</li>
+  <li><strong>Anthropic official support:</strong> Anthropic does not officially support running non-Claude models inside Claude Code.</li>
+  <li><strong>Token counting accuracy:</strong> <code>/v1/messages/count_tokens</code> estimates tokens locally using the model tokenizer, which may differ slightly from upstream billing counts.</li>
+</ul>
+
+<p class="docs-updated">Protocol matrix last reviewed on <time datetime="{{ last_reviewed }}">27 December 2026</time> against <strong>renderoute 1.0.0</strong>.</p>
+<nav class="docs-next"><span>Next guide</span><a href="/docs/troubleshooting">Claude Code proxy not working? Fix common errors {{ icon('arrow-right') }}</a></nav>
+</article>

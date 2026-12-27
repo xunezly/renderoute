@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  {% from '_seo.html' import seo %}
+  {{ seo(title, description, canonical, image_alt, index) }}
+  <script type="application/ld+json">{{ structured_data | tojson }}</script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="landing-body">
+{% from '_icons.html' import icon, brand %}
+  <header class="landing-nav"><div class="landing-container landing-nav-inner">{{ brand() }}<nav class="landing-links" aria-label="Main navigation"><a href="#platform">How it works</a><a href="/docs/claude-code">Claude Code guide</a><a href="/docs/responses-to-messages">Compatibility</a><a href="/docs/troubleshooting">Troubleshooting</a></nav><div class="landing-nav-actions">{% if not is_authenticated %}<a class="nav-sign-in" href="/login">Sign in</a>{% endif %}<a class="btn btn-light btn-sm" href="/dashboard">Dashboard {{ icon('arrow-up-right') }}</a></div></div></header>
+  <main>
+    <section class="landing-hero">
+      <div class="landing-grid-bg" aria-hidden="true"></div>
+      <div class="landing-container hero-content">
+        <a class="hero-eyebrow" href="/license"><span class="status-dot"></span> MIT-licensed <span class="eyebrow-divider"></span> Self-hosted router API {{ icon('arrow-right') }}</a>
+        <h1>An open-source router API for AI coding tools</h1>
+        <p class="hero-description">renderoute connects Claude Code and OpenAI-compatible clients to your model providers with one base URL and API key. Self-host on Render, select upstream models, and keep provider credentials in your own database.</p>
+        <div class="hero-actions"><a href="/login" class="btn btn-light btn-lg">Create your router {{ icon('arrow-right') }}</a><a href="/docs/claude-code" class="btn btn-outline btn-lg">{{ icon('terminal') }} Claude Code setup guide</a></div>
+        <div class="hero-notes"><span>{{ icon('check') }} One base URL and key</span><span>{{ icon('check') }} Streaming and tool calls</span><span>{{ icon('check') }} Your upstream provider account</span></div>
+      </div>
+      <div class="landing-container hero-visual-wrap">
+        <div class="aurora aurora-one" aria-hidden="true"></div><div class="aurora aurora-two" aria-hidden="true"></div>
+        <section class="gateway-preview" aria-label="Claude Code request flow through renderoute to a model provider">
+          <div class="preview-topbar"><div class="preview-workspace">{{ icon('network') }} <span>Request flow</span><span class="preview-slash">/</span><strong>Claude Code to your provider</strong></div><span class="pill pill-green"><span class="status-dot"></span> One connection</span></div>
+          <div class="request-flow-diagram">
+            <article class="flow-node"><span class="preview-service-icon">{{ icon('terminal') }}</span><span class="feature-eyebrow">CLIENT</span><h2>Claude Code</h2><p>Your development environment uses the Anthropic Messages format.</p><code>POST /v1/messages</code></article>
+            <span class="flow-arrow" aria-label="routes to">{{ icon('arrow-right') }}</span>
+            <article class="flow-node flow-node-center"><span class="preview-service-icon purple">{{ icon('waypoints') }}</span><span class="feature-eyebrow">YOUR GATEWAY</span><h2>renderoute</h2><p>A private model router with its own base URL and generated API key.</p><code>renderoute.xunez.app</code></article>
+            <span class="flow-arrow" aria-label="routes to">{{ icon('arrow-right') }}</span>
+            <article class="flow-node"><span class="preview-service-icon blue">{{ icon('braces') }}</span><span class="feature-eyebrow">UPSTREAM</span><h2>Your model provider</h2><p>An OpenAI-compatible API with Chat Completions, or a native Anthropic provider.</p><code>POST /v1/chat/completions</code></article>
+          </div>
+          <div class="preview-bottom"><span>{{ icon('zap') }} Configure once. Connect your tools to the models you choose.</span><a href="/docs/responses-to-messages">See protocol compatibility {{ icon('arrow-up-right') }}</a></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="landing-section landing-container" id="platform">
+      <div class="section-intro"><span class="eyebrow">FROM PROVIDER TO CODING TOOL</span><h2>One setup, without an API rewrite.</h2><p>Use your provider credentials to create a gateway that fits your existing development workflow.</p></div>
+      <div class="feature-grid">
+        <article class="feature-card"><span class="feature-icon">{{ icon('waypoints') }}</span><span class="feature-number">01</span><h3>Connect your upstream API</h3><p>Sign in with Google, name your router, and add its provider format, base URL, and API key. Configure the providers you already use.</p><a href="/login">Create a router {{ icon('arrow-up-right') }}</a></article>
+        <article class="feature-card"><span class="feature-icon">{{ icon('list-checks') }}</span><span class="feature-number">02</span><h3>Choose exactly which models</h3><p>Fetch available model IDs from your provider, search and add the ones you need, and select a default. Each private user workspace supports up to five routers.</p><a href="/docs/claude-code#configure-router">Read the configuration guide {{ icon('arrow-up-right') }}</a></article>
+        <article class="feature-card"><span class="feature-icon">{{ icon('braces') }}</span><span class="feature-number">03</span><h3>Connect your coding tools</h3><p>Copy your gateway URL and generated router key into Claude Code or an OpenAI-compatible client. Test the connection from the dashboard before using it.</p><a href="/docs/claude-code#connect-claude-code">See the setup commands {{ icon('arrow-up-right') }}</a></article>
+      </div>
+    </section>
+
+    <section class="landing-section workflow-section" id="quickstart">
+      <div class="landing-container"><div class="section-intro left"><span class="eyebrow">A TESTABLE SETUP</span><h2>Check the gateway before you code.</h2><p>renderoute includes a reproducible smoke test with a local mock provider. It checks model discovery, Anthropic Messages, file-tool requests, Responses API calls, and streaming — without exposing a provider key.</p></div>
+        <div class="quickstart-code"><div class="terminal-head"><span>{{ icon('terminal') }} PowerShell · verified smoke test</span><a href="/docs/claude-code#test-request">Full instructions {{ icon('arrow-up-right') }}</a></div><pre><span class="code-muted">PS&gt;</span> python tests/verify_docs.py
+<span class="code-green">GET /v1/models -> 200</span>
+<span class="code-green">POST /v1/messages (text) -> 200</span>
+<span class="code-mint">Assistant text: Route OK.</span>
+<span class="code-green">POST /v1/messages (file tool) -> 200</span>
+<span class="code-green">Tool request: write_file(path=hello.py)</span>
+<span class="code-green">POST /v1/responses -> 200</span>
+<span class="code-green">Streaming messages -> verified</span>
+
+<span class="code-muted">Uses a local mock OpenAI-compatible provider. No API key required.</span></pre></div>
+        <p class="verification-note">Run this against your checkout after installing the app dependencies. The guide covers the live Claude Code environment variables and provider checks separately.</p>
+      </div>
+    </section>
+
+    <section class="landing-section landing-container" id="supported">
+      <div class="section-intro left"><span class="eyebrow">SUPPORTED FEATURES AND LIMITS</span><h2>Know what will work<br />before you deploy.</h2><p>Protocol support has two sides: what your client expects, and what your upstream provider can actually serve.</p></div>
+      <div class="compatibility-grid">
+        <article class="compatibility-card"><span class="feature-icon">{{ icon('braces') }}</span><h3>Client-facing endpoints</h3><ul class="feature-list"><li><code>POST /v1/messages</code> for Anthropic Messages clients</li><li><code>POST /v1/messages/count_tokens</code></li><li><code>POST /v1/chat/completions</code> for OpenAI Chat clients</li><li><code>POST /v1/responses</code> for Responses API clients</li><li><code>GET /v1/models</code> for configured model discovery</li><li>Streaming responses and tool-call translation</li></ul></article>
+        <article class="compatibility-card"><span class="feature-icon">{{ icon('shield-check') }}</span><h3>Provider requirements</h3><ul class="feature-list"><li>Use an upstream provider that supports your desired model and tool calls.</li><li>For Claude Code, OpenAI-compatible upstreams must support <strong>Chat Completions</strong>.</li><li>A Responses-only upstream is not guaranteed to serve the Anthropic Messages path.</li><li>Supply the provider base URL and API key in your private dashboard.</li><li>Both non-streaming and streaming results depend on upstream support.</li></ul><a class="text-link" href="/docs/responses-to-messages">Read the full compatibility notes {{ icon('arrow-right') }}</a></article>
+      </div>
+    </section>
+
+    <section class="landing-section landing-container quickstart-section guide-preview">
+      <div class="quickstart-copy"><span class="eyebrow">CONNECT CLAUDE CODE</span><h2>Your API.<br />Your coding workflow.</h2><p>After creating a router, point Claude Code to the generated URL and key. The detailed guide includes Windows PowerShell commands, copy-paste setup, curl tests, a file-tool check, and troubleshooting steps.</p><a class="text-link" href="/docs/claude-code">Follow the Claude Code guide {{ icon('arrow-right') }}</a></div>
+      <div class="quickstart-code"><div class="terminal-head"><span>{{ icon('terminal') }} Terminal</span><span class="pill">Your configured model</span></div><pre><span class="code-purple">export</span> ANTHROPIC_BASE_URL=<span class="code-green">https://renderoute.xunez.app</span>
+<span class="code-muted"># Enter the generated router key and selected model ID when prompted.</span>
+<span class="code-purple">read</span> -rsp <span class="code-green">"Router API key: "</span> ANTHROPIC_AUTH_TOKEN; <span class="code-purple">export</span> ANTHROPIC_AUTH_TOKEN
+<span class="code-purple">read</span> -p <span class="code-green">"Model ID: "</span> ANTHROPIC_MODEL; <span class="code-purple">export</span> ANTHROPIC_MODEL
+
+<span class="code-purple">claude</span></pre></div>
+    </section>
+
+    <section class="landing-container final-cta"><div class="cta-grid" aria-hidden="true"></div><span class="cta-icon">{{ icon('waypoints') }}</span><h2>Ready to connect your first provider?</h2><p>Sign in, create a private router, and test the connection before opening Claude Code.</p><a class="btn btn-light btn-lg" href="/login">Get started with Google {{ icon('arrow-right') }}</a><div class="source-note">MIT-licensed project · <a href="/license">View license</a>{% if source_repository_url %} · <a href="{{ source_repository_url }}" rel="noopener">View source on GitHub</a>{% endif %}</div></section>
+  </main>
+  <footer class="landing-footer landing-container">{{ brand() }}<p>An open-source LLM router API for your own model providers.</p><div><a href="/docs">Documentation</a><a href="/docs/troubleshooting">Troubleshooting</a><a href="/license">MIT License</a><a href="/login">Sign in</a><span>&copy; <span id="copyright-year"></span> renderoute</span></div></footer>
+  <script>document.getElementById('copyright-year').textContent = new Date().getFullYear();</script>
+</body>
+</html>

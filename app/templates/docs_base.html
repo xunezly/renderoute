@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="theme-color" content="#0a0a0a" />
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  {% from '_seo.html' import seo as seo_tags %}{{ seo_tags(seo.title, seo.description, seo.canonical, seo.image_alt, seo.index, 'article') }}
+  {% if seo.index %}<script type="application/ld+json">{{ seo.structured_data | tojson }}</script>{% endif %}
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="docs-body">
+{% from '_icons.html' import icon, brand %}
+  <header class="docs-topbar"><div class="docs-header-inner">{{ brand() }}<span class="docs-divider">/</span><a class="docs-current" href="/docs">Documentation</a><nav class="docs-header-links" aria-label="Documentation tools"><a href="/docs/troubleshooting">Troubleshooting</a><a href="/">Homepage</a><a class="btn btn-light btn-sm" href="/dashboard">Open dashboard {{ icon('arrow-up-right') }}</a></nav></div></header>
+  <div class="docs-layout">
+    <aside class="docs-sidebar"><nav aria-label="Developer guides"><span class="sidebar-label">GET STARTED</span><a href="/docs" {% if seo.canonical.endswith('/docs') %}class="is-active"{% endif %}>Overview</a><a href="/docs/claude-code" {% if seo.canonical.endswith('/docs/claude-code') %}class="is-active"{% endif %}>Claude Code setup</a><span class="sidebar-label sidebar-label-spaced">REFERENCE</span><a href="/docs/responses-to-messages" {% if seo.canonical.endswith('/docs/responses-to-messages') %}class="is-active"{% endif %}>API compatibility</a><a href="/docs/troubleshooting" {% if seo.canonical.endswith('/docs/troubleshooting') %}class="is-active"{% endif %}>Troubleshooting</a><span class="sidebar-label sidebar-label-spaced">PROJECT</span><a href="/license">MIT License</a>{% if source_repository_url %}<a href="{{ source_repository_url }}" rel="noopener">GitHub repository {{ icon('arrow-up-right') }}</a>{% endif %}<a href="/login">Sign in {{ icon('arrow-up-right') }}</a></nav><div class="docs-sidebar-note">{{ icon('braces') }}<p>API documentation for self-hosted model routing.</p></div></aside>
+    <main class="docs-main"><nav class="docs-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a>{{ icon('chevron-right') }}<a href="/docs">Docs</a></nav>
+      {% include page_template %}
+    </main>
+  </div>
+  <footer class="docs-footer"><span>renderoute is an independent project and is not affiliated with or endorsed by Anthropic or OpenAI.</span><div><a href="/docs">Docs</a><a href="/license">MIT License</a><a href="/">renderoute.xunez.app</a></div></footer>
+  <script>
+    document.querySelectorAll('[data-copy]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const block = document.getElementById(button.dataset.copy);
+        try { await navigator.clipboard.writeText(block.textContent); const previous = button.textContent; button.textContent = 'Copied'; setTimeout(() => { button.textContent = previous; }, 1500); } catch { button.textContent = 'Select the code above'; }
+      });
+    });
+  </script>
+</body>
+</html>
