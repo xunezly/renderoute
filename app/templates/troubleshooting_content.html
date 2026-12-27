@@ -20,8 +20,8 @@
 
 <h2 id="err-404">404 Not Found</h2>
 <ul>
-  <li><strong>Wrong base URL in Claude Code:</strong> Set <code>ANTHROPIC_BASE_URL</code> to <code>https://renderoute.xunez.app</code> <em>without</em> a trailing <code>/v1</code>. Claude Code appends <code>/v1/messages</code> automatically.</li>
-  <li><strong>Wrong base URL in OpenAI SDKs:</strong> Set <code>base_url</code> to <code>https://renderoute.xunez.app/v1</code> (with <code>/v1</code>).</li>
+  <li><strong>Wrong base URL in Claude Code:</strong> Set <code>ANTHROPIC_BASE_URL</code> to <code>{{ site_url }}</code> <em>without</em> a trailing <code>/v1</code>. Claude Code appends <code>/v1/messages</code> automatically.</li>
+  <li><strong>Wrong base URL in OpenAI SDKs:</strong> Set <code>base_url</code> to <code>{{ site_url }}/v1</code> (with <code>/v1</code>).</li>
   <li><strong>Upstream path mismatch:</strong> When configuring a router, include <code>/v1</code> on the upstream base URL if your provider requires it (for example, <code>https://api.openai.com/v1</code>).</li>
 </ul>
 
@@ -50,8 +50,8 @@ export ANTHROPIC_SMALL_FAST_MODEL="your-selected-model"</code></pre></div>
 
 <h2 id="quick-check">Quick diagnostic command</h2>
 <p>Verify the gateway is reachable and accepting your router key:</p>
-<div class="docs-code-block"><button type="button" data-copy="diag-curl">Copy</button><pre id="diag-curl"><code>curl -sS https://renderoute.xunez.app/healthz
-curl -sS https://renderoute.xunez.app/v1/models -H "Authorization: Bearer $ANTHROPIC_AUTH_TOKEN"</code></pre></div>
+<div class="docs-code-block"><button type="button" data-copy="diag-curl">Copy</button><pre id="diag-curl"><code>curl -sS {{ site_url }}/healthz
+curl -sS {{ site_url }}/v1/models -H "Authorization: Bearer $ANTHROPIC_AUTH_TOKEN"</code></pre></div>
 <p>The health endpoint should return <code>{"status":"ok","app":"renderoute"}</code>, and <code>/v1/models</code> should list the exact model IDs enabled on your router.</p>
 
 <p class="docs-updated">Troubleshooting steps last reviewed on <time datetime="{{ last_reviewed }}">27 December 2026</time>.</p>

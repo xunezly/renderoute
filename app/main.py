@@ -19,7 +19,6 @@ from app.config import (
     BASE_DIR,
     COOKIE_NAME,
     COOKIE_SECURE,
-    ENFORCE_CANONICAL_HOST,
     MAX_ROUTERS_PER_USER,
     RENDER_EXTERNAL_URL,
     SEO_LAST_REVIEWED,
@@ -66,6 +65,12 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
+def _request_origin(request: Request) -> str:
+    if RENDER_EXTERNAL_URL:
+        return RENDER_EXTERNAL_URL
+    return _public_base_url(request)
+
+
 def _seo_context(
     title: str,
     description: str,
@@ -73,8 +78,10 @@ def _seo_context(
     *,
     index: bool = True,
     page_type: str = "SoftwareSourceCode",
+    origin: str | None = None,
 ) -> dict[str, Any]:
-    canonical = SITE_URL + (path if path.startswith("/") else f"/{path}")
+    effective_origin = (origin or RENDER_EXTERNAL_URL or SITE_URL).rstrip("/")
+    canonical = effective_origin + (path if path.startswith("/") else f"/{path}")
     schema: dict[str, Any] = {
         "@context": "https://schema.org",
         "@type": page_type,
@@ -87,7 +94,7 @@ def _seo_context(
             "codeSampleType": "full",
             "programmingLanguage": ["Python", "JavaScript", "HTML", "CSS"],
             "runtimePlatform": "Python 3.12",
-            "license": f"{SITE_URL}/license",
+            "license": f"{effective_origin}/license",
         })
         if SOURCE_REPOSITORY_URL:
             schema["codeRepository"] = SOURCE_REPOSITORY_URL
@@ -95,7 +102,7 @@ def _seo_context(
         schema["headline"] = title
         schema["dateModified"] = SEO_LAST_REVIEWED
     return {
-        "site_url": SITE_URL,
+        "site_url": effective_origin,
         "canonical": canonical,
         "title": title,
         "description": description,
@@ -108,11 +115,12 @@ def _seo_context(
 
 
 def _doc_context(request: Request, template: str, seo: dict[str, Any]) -> Any:
+    origin = seo["site_url"]
     context = {
         "page_template": template,
         "seo": seo,
         "last_reviewed": SEO_LAST_REVIEWED,
-        "site_url": SITE_URL,
+        "site_url": origin,
         "source_repository_url": SOURCE_REPOSITORY_URL,
         "telegram_url": TELEGRAM_URL,
         "license_text": (BASE_DIR / "LICENSE").read_text(encoding="utf-8"),
@@ -120,25 +128,9 @@ def _doc_context(request: Request, template: str, seo: dict[str, Any]) -> Any:
     return templates.TemplateResponse(request, "docs_base.html", context)
 
 
-# Search crawlers get one public HTTPS hostname. Authentication/account pages
-# are noindex, and gateway/API hosts stay intact for existing SDK customers.
-_PUBLIC_CANONICAL_PATHS = {"/", "/docs", "/login", "/admin/login", "/license", "/robots.txt", "/sitemap.xml"}
-
-
 @app.middleware("http")
-async def security_and_canonical_middleware(request: Request, call_next: Any) -> Response:
+async def security_headers_middleware(request: Request, call_next: Any) -> Response:
     path = request.url.path
-    if ENFORCE_CANONICAL_HOST:
-        canonical = urlsplit(SITE_URL)
-        host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
-        scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
-        is_public = path in _PUBLIC_CANONICAL_PATHS or path.startswith("/docs/")
-        if is_public and canonical.hostname and (host.lower() != canonical.netloc.lower() or scheme != "https"):
-            target = f"{canonical.scheme or 'https'}://{canonical.netloc}{path}"
-            if request.url.query:
-                target += f"?{request.url.query}"
-            return RedirectResponse(url=target, status_code=301)
-
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     is_admin_surface = (
@@ -426,6 +418,7 @@ async def landing_page(request: Request) -> HTMLResponse:
         **_seo_context(
             "RendeRoute: Open-Source AI Router API",
             "Self-host RendeRoute to connect Claude Code and OpenAI-compatible clients to your model providers through one base URL and API key. View setup guides and API compatibility.",
+            origin=_request_origin(request),
         ),
     })
 
@@ -481,7 +474,7 @@ async def dashboard_page(request: Request) -> Response:
 # ---------------------------------------------------------------------------
 
 def _render_doc(request: Request, template: str, title: str, description: str, path: str, index: bool = True) -> Any:
-    return _doc_context(request, template, _seo_context(title, description, path, index=index, page_type="TechArticle"))
+    return _doc_context(request, template, _seo_context(title, description, path, index=index, page_type="TechArticle", origin=_request_origin(request)))
 
 
 @app.get("/docs", response_class=HTMLResponse)
@@ -510,7 +503,8 @@ async def license_page(request: Request) -> Any:
 
 
 @app.get("/robots.txt", response_class=PlainTextResponse)
-async def robots_txt() -> str:
+async def robots_txt(request: Request) -> str:
+    origin = _request_origin(request)
     return f"""User-agent: *
 Allow: /
 Disallow: /api/
@@ -521,14 +515,15 @@ Disallow: /v1/
 Disallow: /r/
 Disallow: /healthz
 
-Sitemap: {SITE_URL}/sitemap.xml
+Sitemap: {origin}/sitemap.xml
 """
 
 
 @app.get("/sitemap.xml")
-async def sitemap_xml() -> Response:
+async def sitemap_xml(request: Request) -> Response:
+    origin = _request_origin(request)
     paths = ["/", "/docs", "/docs/claude-code", "/docs/responses-to-messages", "/docs/troubleshooting"]
-    urls = "".join(f"<url><loc>{SITE_URL}{path}</loc><lastmod>{SEO_LAST_REVIEWED}</lastmod></url>" for path in paths)
+    urls = "".join(f"<url><loc>{origin}{path}</loc><lastmod>{SEO_LAST_REVIEWED}</lastmod></url>" for path in paths)
     xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
     return Response(content=xml, media_type="application/xml")
 
@@ -1182,17 +1177,19 @@ async def custom_http_exception_handler(request: Request, exc: StarletteHTTPExce
     path = request.url.path
     is_api_route = path.startswith(("/api/", "/v1/", "/r/"))
     if exc.status_code == 404 and not is_api_route:
+        origin = _request_origin(request)
         seo = _seo_context(
             "Page not found | RendeRoute",
             "The requested page could not be found on RendeRoute.",
             path,
             index=False,
             page_type="WebPage",
+            origin=origin,
         )
         return templates.TemplateResponse(
             request,
             "404.html",
-            {"seo": seo, "site_url": SITE_URL, "source_repository_url": SOURCE_REPOSITORY_URL},
+            {"seo": seo, "site_url": origin, "source_repository_url": SOURCE_REPOSITORY_URL},
             status_code=404,
         )
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=exc.headers)

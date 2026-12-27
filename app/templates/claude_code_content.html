@@ -25,15 +25,15 @@
 <div class="docs-notice">{{ icon('key-round') }}<div><strong>Keep the two credentials distinct.</strong><p>Your upstream key stays in your configured database for provider requests. Claude Code receives the generated router key, which you can rotate without changing your upstream credential.</p></div></div>
 
 <h2 id="connect-claude-code">2. Configure Claude Code</h2>
-<p>The hosted gateway for this site is <code>https://renderoute.xunez.app</code>. If you self-host a separate instance, use that instance's public HTTPS URL instead. The following commands prompt for the key and model so you do not have to hard-code a private key into a project file.</p>
+<p>The hosted gateway for this site is <code>{{ site_url }}</code>. If you self-host a separate instance, use that instance's public HTTPS URL instead. The following commands prompt for the key and model so you do not have to hard-code a private key into a project file.</p>
 <h3>Windows PowerShell</h3>
-<div class="docs-code-block"><button type="button" data-copy="claude-powershell">Copy</button><pre id="claude-powershell"><code>$env:ANTHROPIC_BASE_URL = "https://renderoute.xunez.app"
+<div class="docs-code-block"><button type="button" data-copy="claude-powershell">Copy</button><pre id="claude-powershell"><code>$env:ANTHROPIC_BASE_URL = "{{ site_url }}"
 $secureKey = Read-Host "Router API key" -AsSecureString
 $env:ANTHROPIC_AUTH_TOKEN = [System.Net.NetworkCredential]::new('', $secureKey).Password
 $env:ANTHROPIC_MODEL = Read-Host "Model ID configured in your router"
 claude</code></pre></div>
 <h3>Bash on macOS or Linux</h3>
-<div class="docs-code-block"><button type="button" data-copy="claude-bash">Copy</button><pre id="claude-bash"><code>export ANTHROPIC_BASE_URL="https://renderoute.xunez.app"
+<div class="docs-code-block"><button type="button" data-copy="claude-bash">Copy</button><pre id="claude-bash"><code>export ANTHROPIC_BASE_URL="{{ site_url }}"
 read -rsp "Router API key: " ANTHROPIC_AUTH_TOKEN; echo
 export ANTHROPIC_AUTH_TOKEN
 read -rp "Model ID configured in your router: " ANTHROPIC_MODEL

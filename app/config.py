@@ -57,10 +57,10 @@ def _load_or_create_session_secret() -> str:
 SESSION_SECRET = _load_or_create_session_secret()
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "").lower() in {"1", "true", "yes"}
 RENDER_EXTERNAL_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
-SITE_URL = os.getenv("SITE_URL", RENDER_EXTERNAL_URL or "https://renderoute.xunez.app").rstrip("/")
+SITE_URL = os.getenv("SITE_URL", RENDER_EXTERNAL_URL).rstrip("/")
 SOURCE_REPOSITORY_URL = os.getenv("SOURCE_REPOSITORY_URL", "https://github.com/xunezly/renderoute").rstrip("/")
 TELEGRAM_URL = os.getenv("TELEGRAM_URL", "https://t.me/OpenRepos").rstrip("/")
-ENFORCE_CANONICAL_HOST = os.getenv("ENFORCE_CANONICAL_HOST", "false").lower() in {"1", "true", "yes"}
+ENFORCE_CANONICAL_HOST = False
 SEO_LAST_REVIEWED = "2026-12-27"
 MAX_LOG_ROWS = int(os.getenv("MAX_LOG_ROWS", "500"))
 

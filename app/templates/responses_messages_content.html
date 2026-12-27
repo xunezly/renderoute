@@ -60,12 +60,12 @@
 </ul>
 
 <h2 id="scoped-routes">Root URL vs. scoped router URL</h2>
-<p>Every router has a unique <code>ro-...</code> API key, so you can normally point all clients at the root base URL (<code>https://renderoute.xunez.app</code>). If you prefer explicit per-router URLs in team configs or logs, scoped routes are also available:</p>
-<div class="docs-code-block"><button type="button" data-copy="scoped-routes-example">Copy</button><pre id="scoped-routes-example"><code>https://renderoute.xunez.app/r/&lt;router-slug&gt;/v1/messages
-https://renderoute.xunez.app/r/&lt;router-slug&gt;/v1/messages/count_tokens
-https://renderoute.xunez.app/r/&lt;router-slug&gt;/v1/chat/completions
-https://renderoute.xunez.app/r/&lt;router-slug&gt;/v1/responses
-https://renderoute.xunez.app/r/&lt;router-slug&gt;/v1/models</code></pre></div>
+<p>Every router has a unique <code>ro-...</code> API key, so you can normally point all clients at the root base URL (<code>{{ site_url }}</code>). If you prefer explicit per-router URLs in team configs or logs, scoped routes are also available:</p>
+<div class="docs-code-block"><button type="button" data-copy="scoped-routes-example">Copy</button><pre id="scoped-routes-example"><code>{{ site_url }}/r/&lt;router-slug&gt;/v1/messages
+{{ site_url }}/r/&lt;router-slug&gt;/v1/messages/count_tokens
+{{ site_url }}/r/&lt;router-slug&gt;/v1/chat/completions
+{{ site_url }}/r/&lt;router-slug&gt;/v1/responses
+{{ site_url }}/r/&lt;router-slug&gt;/v1/models</code></pre></div>
 <p>A router key must match the slug in the path; otherwise the gateway returns <code>403</code>.</p>
 
 <h2 id="known-limits">Known limits</h2>
