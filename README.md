@@ -26,7 +26,7 @@
 ## Preview
 
 <p align="center">
-  <img src="app/static/renderoute-social.png" alt="renderoute unified AI routing diagram" width="760" />
+  <img src="assets/preview.png" alt="renderoute landing page preview" width="840" />
 </p>
 
 ---
@@ -98,31 +98,96 @@ All routing, streaming, tool-calling translation, and protocol conversion are ha
 
 ---
 
-## Local Setup
+## Deploy Locally (Step by Step)
+
+### 1. Clone the repository
 
 ```bash
-python -m venv .venv
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-# macOS / Linux
-source .venv/bin/activate
+git clone https://github.com/xunezly/renderoute.git
+cd renderoute
+```
 
+### 2. Create a Python 3.12 virtual environment and install dependencies
+
+**Windows PowerShell:**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
+```
+
+**macOS / Linux:**
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+### 3. (Optional) Set your own admin credentials and secret
+
+**Windows PowerShell:**
+
+```powershell
+$env:ADMIN_EMAIL = "you@example.com"
+$env:ADMIN_PASSWORD = "ChooseAStrongPassword123!"
+$env:SESSION_SECRET = "change-this-to-a-long-random-string"
+```
+
+**macOS / Linux:**
+
+```bash
+export ADMIN_EMAIL="you@example.com"
+export ADMIN_PASSWORD="ChooseAStrongPassword123!"
+export SESSION_SECRET="change-this-to-a-long-random-string"
+```
+
+### 4. Start the server
+
+**Development (with auto-reload):**
+
+```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Run the reproducible smoke test (uses a local mock provider, no API key needed):
+**Production-style local run:**
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+### 5. Run the smoke test (optional)
+
+Verifies model discovery, Anthropic Messages, tool calling, Responses API, and streaming against a local mock provider (no API key needed):
 
 ```bash
 python tests/verify_docs.py
 ```
 
-Default local admin credentials (when env vars are unset):
-- **URL:** `http://localhost:8000/admin/login`
-- **Email:** `admin@renderoute.local`
-- **Password:** `renderoute-admin-2026`
+### 6. Open your app & Admin Panel
 
-*(Change these right after signing in or set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in your environment.)*
+| Page | Local URL | Path |
+| :--- | :--- | :--- |
+| Public homepage | `http://localhost:8000/` | `/` |
+| Google user sign-in | `http://localhost:8000/login` | `/login` |
+| User router dashboard | `http://localhost:8000/dashboard` | `/dashboard` |
+| **Admin login page** | **`http://localhost:8000/admin/login`** | **`/admin/login`** |
+| **Admin panel dashboard** | **`http://localhost:8000/admin`** | **`/admin`** |
+| Health check | `http://localhost:8000/healthz` | `/healthz` |
+
+### Default Admin Panel Credentials
+
+If `ADMIN_EMAIL` and `ADMIN_PASSWORD` environment variables are not set, sign in at **`/admin/login`** (redirects to **`/admin`**) with:
+
+- **Default Admin Login Path:** `/admin/login`
+- **Default Admin Panel Path:** `/admin`
+- **Default Email:** `admin@renderoute.local`
+- **Default Password:** `renderoute-admin-2026`
+
+> **Important:** Change the default admin password immediately inside **`/admin` → Admin credentials**, or set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your environment before deploying publicly.
 
 ---
 
