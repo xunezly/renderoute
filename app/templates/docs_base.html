@@ -8,15 +8,15 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body class="docs-body">
-{% from '_icons.html' import icon, brand %}
-  <header class="docs-topbar"><div class="docs-header-inner">{{ brand() }}<span class="docs-divider">/</span><a class="docs-current" href="/docs">Documentation</a><nav class="docs-header-links" aria-label="Documentation tools"><a href="/docs/troubleshooting">Troubleshooting</a><a href="/">Homepage</a><a class="btn btn-light btn-sm" href="/dashboard">Open dashboard {{ icon('arrow-up-right') }}</a></nav></div></header>
+{% from '_icons.html' import icon, github_icon, telegram_icon, brand %}
+  <header class="docs-topbar"><div class="docs-header-inner">{{ brand() }}<span class="docs-divider">/</span><a class="docs-current" href="/docs">Documentation</a><nav class="docs-header-links" aria-label="Documentation tools"><a href="/docs/troubleshooting">Troubleshooting</a><a href="/">Homepage</a><a class="nav-social-link" href="{{ source_repository_url }}" target="_blank" rel="noopener" aria-label="GitHub repository" title="GitHub">{{ github_icon() }}<span>GitHub</span></a><a class="nav-social-link" href="{{ telegram_url }}" target="_blank" rel="noopener" aria-label="Telegram channel" title="Telegram">{{ telegram_icon() }}<span>Telegram</span></a><a class="btn btn-light btn-sm" href="/dashboard">Open dashboard {{ icon('arrow-up-right') }}</a></nav></div></header>
   <div class="docs-layout">
     <aside class="docs-sidebar"><nav aria-label="Developer guides"><span class="sidebar-label">GET STARTED</span><a href="/docs" {% if seo.canonical.endswith('/docs') %}class="is-active"{% endif %}>Overview</a><a href="/docs/claude-code" {% if seo.canonical.endswith('/docs/claude-code') %}class="is-active"{% endif %}>Claude Code setup</a><span class="sidebar-label sidebar-label-spaced">REFERENCE</span><a href="/docs/responses-to-messages" {% if seo.canonical.endswith('/docs/responses-to-messages') %}class="is-active"{% endif %}>API compatibility</a><a href="/docs/troubleshooting" {% if seo.canonical.endswith('/docs/troubleshooting') %}class="is-active"{% endif %}>Troubleshooting</a><span class="sidebar-label sidebar-label-spaced">PROJECT</span><a href="/license">MIT License</a>{% if source_repository_url %}<a href="{{ source_repository_url }}" rel="noopener">GitHub repository {{ icon('arrow-up-right') }}</a>{% endif %}<a href="/login">Sign in {{ icon('arrow-up-right') }}</a></nav><div class="docs-sidebar-note">{{ icon('braces') }}<p>API documentation for self-hosted model routing.</p></div></aside>
     <main class="docs-main"><nav class="docs-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a>{{ icon('chevron-right') }}<a href="/docs">Docs</a></nav>
       {% include page_template %}
     </main>
   </div>
-  <footer class="docs-footer"><span>renderoute is an independent project and is not affiliated with or endorsed by Anthropic or OpenAI.</span><div><a href="/docs">Docs</a><a href="/license">MIT License</a><a href="/">renderoute.xunez.app</a></div></footer>
+  <footer class="docs-footer"><span>renderoute is an independent project and is not affiliated with or endorsed by Anthropic or OpenAI.</span><div><a href="{{ source_repository_url }}" target="_blank" rel="noopener">GitHub</a><a href="{{ telegram_url }}" target="_blank" rel="noopener">Telegram</a><a href="/docs">Docs</a><a href="/license">MIT License</a></div></footer>
   <script>
     document.querySelectorAll('[data-copy]').forEach((button) => {
       button.addEventListener('click', async () => {

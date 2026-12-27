@@ -25,6 +25,7 @@ from app.config import (
     SEO_LAST_REVIEWED,
     SITE_URL,
     SOURCE_REPOSITORY_URL,
+    TELEGRAM_URL,
     firebase_client_config,
     SESSION_TTL_SECONDS,
 )
@@ -102,6 +103,7 @@ def _seo_context(
         "index": index,
         "structured_data": schema,
         "source_repository_url": SOURCE_REPOSITORY_URL,
+        "telegram_url": TELEGRAM_URL,
     }
 
 
@@ -112,6 +114,7 @@ def _doc_context(request: Request, template: str, seo: dict[str, Any]) -> Any:
         "last_reviewed": SEO_LAST_REVIEWED,
         "site_url": SITE_URL,
         "source_repository_url": SOURCE_REPOSITORY_URL,
+        "telegram_url": TELEGRAM_URL,
         "license_text": (BASE_DIR / "LICENSE").read_text(encoding="utf-8"),
     }
     return templates.TemplateResponse(request, "docs_base.html", context)
